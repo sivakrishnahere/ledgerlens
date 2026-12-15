@@ -721,3 +721,32 @@ dialog:has(#mapper:not([hidden])) {
 dialog pre {
   line-height: 1.8;
 }
+#gemini {
+  color: #3348a5;
+  background: #eef1ff;
+  border-color: #cdd5ff;
+}
+#changes label {
+  display: flex;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid #dde5ed;
+  align-items: flex-start;
+  cursor: pointer;
+}
+#changes small,
+#changes div {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+#changes small {
+  margin: 6px 0;
+}
+#changes input {
+  accent-color: #087462;
+}
+#review .head {
+  flex-wrap: wrap;
+}

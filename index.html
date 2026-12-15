@@ -185,7 +185,8 @@
           <div class="row head">
             <b>Extracted details</b>
             <div class="grow"></div>
-            <button id="reset">Reset edits</button>
+            <button id="gemini" hidden>Ask Gemini</button
+            ><button id="reset">Reset edits</button>
           </div>
           <div class="pad">
             <div id="status" role="status">Reading invoice…</div>
@@ -235,6 +236,16 @@
       ><button id="apply" class="primary">Apply value</button>
     </div>
     <pre></pre>
+  </dialog>
+  <dialog id="suggestions">
+    <form method="dialog"><button>Cancel</button></form>
+    <h2>Compare Gemini suggestions</h2>
+    <p>
+      Select only values you checked against the document. No fields change
+      until you apply them.
+    </p>
+    <div id="changes"></div>
+    <button class="primary" id="acceptAI" disabled>Apply selected</button>
   </dialog>
   <script type="module" src="./app.js"></script>
 </html>

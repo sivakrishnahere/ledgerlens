@@ -514,6 +514,10 @@ function validate() {
   const { issues } = assess(current, queue, records());
   indicators(issues);
   const warnings = [...original.warnings];
+  if (current.aiEdited)
+    warnings.push(
+      "Gemini edits applied. Verify against the source. Check edit history for changes.",
+    );
   if (result.ocr) warnings.push("OCR used. Verify every digit and row.");
   for (const k of [...Object.keys(labels), "items"])
     $(k === "items" ? k : "f-" + k).classList.toggle(
@@ -595,6 +599,7 @@ $("download").onclick = () => {
     original: original.data,
     issues: recorded ? [] : issues,
     warnings: original.warnings,
+    geminiEdits: !!current.aiEdited,
     sourceLines: original.sources,
     fieldEvidence: original.evidence,
     assignedLines: current.mapped,
@@ -654,6 +659,7 @@ function openEntry(e) {
   formFields();
   $("confirm").checked = recorded;
   $("reset").disabled = recorded;
+  $("gemini").disabled = recorded || !!original.referenceOnly;
   $("map").disabled = recorded;
   $("ocr").disabled = $("enhance").disabled = recorded;
   document
@@ -762,6 +768,7 @@ $("reset").onclick = () => {
     JSON.stringify(original.data),
   );
   current.mapped = {};
+  current.aiEdited = false;
   current.data = data = structuredClone(original.data);
   data.items.forEach((r, i) => itemSources.set(r, original.sources.items[i]));
   formFields();
@@ -888,3 +895,109 @@ document.addEventListener("selectionchange", () => {
     pre.textContent.slice(0, offset).split("\n").pop() +
     pre.textContent.slice(offset).split("\n")[0];
 });
+
+// The local server marks its own HTML. Static hosting never asks for a key.
+const geminiButton = $("gemini");
+if (document.documentElement.dataset.localGemini === "true") {
+  geminiButton.hidden = false;
+  document.querySelector(".local").textContent = "Gemini available · opt-in";
+  geminiButton.onclick = async () => {
+    if (recorded || original.referenceOnly) return;
+    const page = result.pageNumber;
+    if (
+      !window.confirm(
+        "Send an image of page " +
+          page +
+          " to Google Gemini? It includes every visible detail. Use a synthetic or fully redacted page only. Google may use free-tier inputs to improve services. API charges may apply. Cancel to stay local.",
+      )
+    )
+      return;
+    busy("Reading page " + page + " with Gemini…");
+    notify();
+    try {
+      const image = await new Promise((resolve) =>
+        result.canvas.toBlob(resolve, "image/jpeg", 0.92),
+      );
+      if (!image) throw Error("Could not render page.");
+      const response = await fetch("/api/gemini", {
+        method: "POST",
+        headers: {
+          "Content-Type": "image/jpeg",
+          "X-LedgerLens": "review-page",
+        },
+        body: image,
+      });
+      const body = await response.json();
+      if (!response.ok) throw Error(body.error || "Gemini request failed.");
+      previewGemini(body.result, body.model);
+    } catch (e) {
+      notify(e.message);
+      window.scrollTo(0, 0);
+    } finally {
+      busy("");
+    }
+  };
+}
+function previewGemini(proposed, model) {
+  const dialog = $("suggestions"),
+    list = $("changes");
+  list.replaceChildren();
+  const options = [];
+  const display = (v) =>
+    Array.isArray(v) ? v.map((r) => r.join(" · ")).join("\n") : v;
+  for (const k of [...Object.keys(labels), "items"]) {
+    const next = proposed[k];
+    if (!next.length || JSON.stringify(next) === JSON.stringify(data[k]))
+      continue;
+    const row = node("label");
+    const toggle = node("input");
+    toggle.type = "checkbox";
+    toggle.value = k;
+    const content = node("div");
+    content.append(
+      node("b", labels[k] || "Replace all line items"),
+      node("small", "Current · " + (display(data[k]) || "Missing")),
+      node("div", "Gemini · " + display(next)),
+    );
+    row.append(toggle, content);
+    list.append(row);
+    options.push(toggle);
+  }
+  if (!options.length)
+    list.append(
+      node("p", "No new non-empty suggestions. Verify the original manually."),
+    );
+  $("acceptAI").disabled = true;
+  list.onchange = () =>
+    ($("acceptAI").disabled = !options.some((x) => x.checked));
+  $("acceptAI").onclick = () => {
+    const selected = options.filter((x) => x.checked);
+    if (!selected.length) return;
+    for (const { value: k } of selected) {
+      logChange(
+        "Gemini · " + (labels[k] || "Line items"),
+        display(data[k]),
+        display(proposed[k]),
+      );
+      data[k] = structuredClone(proposed[k]);
+      if (k === "currency") {
+        data.gst = data.currency === "INR";
+        data.detectedCurrency = ["USD", "EUR", "GBP", "CAD", "AUD"].includes(
+          data.currency,
+        )
+          ? data.currency
+          : undefined;
+      }
+    }
+    current.audit.push({
+      at: new Date().toISOString(),
+      field: "Gemini suggestions applied",
+      before: model,
+      after: selected.map((x) => x.value).join(", "),
+    });
+    current.aiEdited = true;
+    dialog.close();
+    formFields();
+  };
+  dialog.showModal();
+}

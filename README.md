@@ -85,3 +85,15 @@ When automatic extraction misses a field, use **Assign from source text**. Selec
 Try **Retail receipt · tax included**. The [fallback](adaptive.js) compares short field labels using a nearest-neighbour classifier based on overlapping three-character sequences. It only proposes missing fields when a candidate is sufficiently distinct. It can also identify store headings and interpret quantity, MRP, discount and amount columns. An explicit tax-inclusive label and matching gross row sum are required to compare rows to the inclusive total. GST components must still reconcile. Check highlighted suggestions manually.
 
 This is a small browser-side classifier, not a cloud vision model. It has no provider key and sends no document to a model service. It has not been validated against real Myntra, H&M or Zudio receipts. Unknown languages, missing labels, rounding adjustments and difficult photos may need manual entry.
+
+## Optional Gemini reader on this computer
+
+The static GitHub Pages demo does not have an API key or a Gemini backend. The optional local Node server binds only to 127.0.0.1:4317. It serves the built application and accepts single-page JPEG requests from its own origin.
+
+On Windows with Node 22.12 or newer, run npm ci and npm run build from a fresh source checkout. Then double-click **Start LedgerLens.cmd**. The prebuilt Windows package already contains dist and skips both npm steps. Enter a key at the hidden local prompt. Keep the terminal open while using the app. The launcher does not write the key to a file. It passes the key through the local process environment. Close the window to stop the server. Alternatively set GEMINI_API_KEY in a trusted server environment and run npm run gemini. GEMINI_MODEL overrides the default gemini-3.1-flash-lite.
+
+Open the synthetic retail sample, select **Ask Gemini** and read the confirmation. On approval the local server forwards a JPEG of the entire selected page to Google's Gemini API. It includes any visible names, addresses, identifiers and amounts. Only send synthetic or properly redacted documents. Google says not to send sensitive, confidential or personal information to unpaid services. Check provider terms and pricing before use. Do not paste a key into chat, browser scripts, Vite variables or version control.
+
+Select only suggestions you verified. Choosing line items replaces the whole grid. The form still checks arithmetic and duplicate history. A source line may refer to the original extraction. Changes are noted in the review history. No model can guarantee accuracy. This local service has no hosted-user authentication or billing controls. Do not expose it on the public internet.
+
+Run node gemini-check.mjs after building to test the local workflow with a simulated provider. No personal API key is needed for this test.

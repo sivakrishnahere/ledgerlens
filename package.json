@@ -5,7 +5,8 @@
   "scripts": {
     "test": "node --test",
     "dev": "node prepare.mjs && vite",
-    "build": "node prepare.mjs && vite build --base=./"
+    "build": "node prepare.mjs && vite build --base=./",
+    "gemini": "node gemini.mjs"
   },
   "keywords": [],
   "author": "",

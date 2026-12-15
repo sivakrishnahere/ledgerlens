@@ -93,3 +93,7 @@ Run `node batch.mjs http://localhost:5173/` after starting the dev server. These
 ### Local retail fallback
 
 47 logic tests. The synthetic [retail receipt](public/retail.pdf) checks discounted prices and included tax. Two shirts cost 1200 before discount, 1000 afterwards. The bag adds 180. The printed total is 1180 including 90 CGST and 90 SGST, leaving 1000 before tax. Run node retail.mjs http://localhost:5173/ to check the receipt and confirm that a changed total disables recording. No brand-specific success rate is implied.
+
+## Gemini local integration
+
+The browser check in gemini-check.mjs uses an injected provider response, not a real account. It checks that cancelling sends nothing, requests carry a JPEG, only selected fields change, invalid totals are blocked, confirmation resets and a simulated quota error preserves the form. Direct requests without the local origin and required header are rejected. Live account access and model accuracy are unverified.
