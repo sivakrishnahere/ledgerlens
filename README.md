@@ -60,3 +60,5 @@ Start with redacted supplier invoices and the original duplicate. Measure missed
 ## Demo: [3-minute captioned walkthrough](https://sivakrishnahere.github.io/ledgerlens/demo.mp4)
 
 [Download from the repository](demo.mp4). The walkthrough uses timed captures of the running app, including the failure case. No audio.
+### Comparing OCR with PDF text
+Run OCR on a digital PDF to compare recognition with embedded text. If PDF fields pass validation or have fewer issues, they remain in the form. Use View text to inspect both readings. A valid-looking field can still be wrong. For GST layouts with an unreadable rupee symbol, verify inferred currency.

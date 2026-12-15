@@ -41,6 +41,12 @@ try {
     "540.00",
   ];
   assert.deepEqual(await values(), expected);
+  await p.click("#ocr");
+  await p.waitForFunction(() => !document.querySelector("main").inert, null, {
+    timeout: 90000,
+  });
+  assert.deepEqual(await values(), expected);
+  assert.match(await p.innerText("#method"), /OCR checked/);
   assert(await p.isDisabled("#save"));
   await p.check("#confirm");
   await p.click("#save");

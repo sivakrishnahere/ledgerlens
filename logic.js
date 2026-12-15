@@ -13,7 +13,7 @@ export const columns = ["Description", "Qty", "Unit price", "Amount"];
 export function extract(text) {
   if (
     /^(Tax Invoice|Bill of Supply)$/im.test(text) &&
-    /₹/.test(text) &&
+    (/₹/.test(text) || /\b(?:IGST|SGST|CGST|GSTIN)\b/i.test(text)) &&
     /Taxable/i.test(text)
   )
     return parseGST(text);
@@ -75,6 +75,10 @@ export function extract(text) {
   );
   sources.items = [];
   for (const row of rows) {
+    if (
+      /^(?:grand\s+total|sub\s*total|total|amount due|balance due)\b/i.test(row)
+    )
+      continue;
     const m = row.match(item);
     if (m) {
       data.items.push([

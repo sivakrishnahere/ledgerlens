@@ -42,13 +42,21 @@ export function parseGST(text) {
   if (!data.due)
     warnings.push("No due date found. Confirm whether terms apply.");
   sources.currency = rows.find((r) => r.includes("₹"));
+  if (!sources.currency) {
+    sources.currency = rows.find((r) =>
+      /\b(?:IGST|SGST|CGST|GSTIN)\b/i.test(r),
+    );
+    warnings.push(
+      "INR inferred from GST layout. Verify currency on the original.",
+    );
+  }
   const split = /\bSGST\b/i.test(text);
   const count = 3 + Number(!supply) + Number(split) + 1;
   const minor = (s) => Math.round(Number(s) * 100);
   const fmt = (n) => (n / 100).toFixed(2);
   let taxSum = 0;
   for (const line of rows) {
-    const clean = line.replace(/₹\s*/g, "").replace(/(\d),(?=\d)/g, "$1");
+    const clean = line.replace(/[₹¥]\s*/g, "").replace(/(\d),(?=\d)/g, "$1");
     const parts = clean.trim().split(/\s+/);
     const amounts = parts.slice(-count);
     const qty = parts.at(-count - 1);

@@ -54,7 +54,16 @@ $("history").onclick = () =>
       )
       .join("\n") || "No reviews recorded in this browser.",
   );
-$("raw").onclick = () => show("Source text", result.text || "No readable text");
+$("raw").onclick = () =>
+  show(
+    "Source text",
+    result.comparison
+      ? "PDF text (used for fields)\n" +
+          result.text +
+          "\n\nOCR comparison\n" +
+          result.comparison
+      : result.text || "No readable text",
+  );
 $("upload").onclick = () => $("file").click();
 $("file").onchange = (e) => {
   const f = e.target.files[0];
@@ -112,6 +121,26 @@ async function load(input, force = false, selected = 0) {
     $("pager").hidden = result.pages.length < 2;
     $("paper").scrollTop = 0;
     original = extract(result.text);
+    const embedded = result.pages[result.pageNumber - 1]?.raw;
+    if (force && embedded?.trim().length >= 35) {
+      const pdf = extract(embedded);
+      if (
+        check(pdf.data).length === 0 ||
+        check(pdf.data).length < check(original.data).length
+      ) {
+        const different =
+          JSON.stringify(pdf.data) !== JSON.stringify(original.data);
+        result.comparison = result.text || "No readable text";
+        result.text = embedded;
+        result.ocr = false;
+        original = pdf;
+        original.warnings.push(
+          different
+            ? "OCR differs from PDF text. Kept PDF fields. Compare both in View text."
+            : "OCR matched the PDF fields. Verify against the original.",
+        );
+      }
+    }
     const kind =
       result.pages[result.pageNumber - 1]?.kind || classify(result.text);
     if (/note/i.test(kind) || /note/i.test(classify(result.text)))
@@ -141,7 +170,9 @@ async function load(input, force = false, selected = 0) {
     $("filename").textContent = (sample ? "Sample  /  " : "") + file.name;
     $("method").textContent = result.ocr
       ? "Tesseract · English OCR"
-      : "PDF text layer";
+      : result.comparison
+        ? "PDF text · OCR checked"
+        : "PDF text layer";
     $("review").hidden = false;
     reset();
   } catch (e) {

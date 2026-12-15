@@ -26,3 +26,4 @@ Run `npm ci`, `npm test`, then `node verify.mjs https://sivakrishnahere.github.i
 
 The scan variants share a source. These results measure specific behaviours on a small controlled set, not a general accuracy rate. A normal-looking but incorrect vendor or ID could escape checks. Real evaluation needs unseen suppliers, actual ledger matches and independently labelled cases.
 
+Two OCR regression tests bring the total to 20. A currency symbol misread previously caused an incorrect USD fallback and included a Total row as an item. Tests now cover both behaviours. The browser suite also verifies that Run OCR preserves validated PDF fields.

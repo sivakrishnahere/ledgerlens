@@ -79,3 +79,15 @@ test("GST printed total mismatch is held", () => {
     ).some(([k]) => k === "total"),
   );
 });
+test("GST remains identifiable when OCR corrupts the currency symbol", () => {
+  const { data, warnings } = extract(gstText.replaceAll("₹", "¥"));
+  assert.equal(data.currency, "INR");
+  assert.equal(data.tax, "36.00");
+  assert.equal(data.total, "236.00");
+  assert.equal(data.items.length, 1);
+  assert.ok(warnings.some((w) => w.includes("inferred")));
+});
+test("summary rows are never extra purchases", () => {
+  const { data } = extract("Lamp 1 100.00 100.00\nTotal 1 100.00 100.00");
+  assert.equal(data.items.length, 1);
+});
