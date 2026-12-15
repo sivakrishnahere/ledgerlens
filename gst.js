@@ -1,4 +1,6 @@
 export function classify(text) {
+  if (/^Tax Invoice\s*\/Bill of Supply/im.test(text))
+    return /invoice number/i.test(text) ? "Tax Invoice" : "Continuation";
   const title = text.match(
     /^(?:Purchase Receipt Note|(?:Commercial )?Debit Note|Credit Note|Tax Invoice|Bill of Supply|Invoice)$/im,
   )?.[0];

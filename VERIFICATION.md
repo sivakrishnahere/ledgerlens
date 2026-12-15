@@ -86,3 +86,6 @@ Run OCR on a digital PDF to compare recognition with embedded text. If PDF field
 | Image enhancement | High-contrast OCR ran on the sample scan. No claim of accuracy improvement across arbitrary scans. |
 
 Run `node batch.mjs http://localhost:5173/` after starting the dev server. These checks cover synthetic examples. The mock batch is not a benchmark of supplier accuracy.
+## Additional layouts
+
+40 logic tests after adding three marketplace cases and six column-order and currency variants. [Marketplace GST bundle](public/marketplace.pdf) uses synthetic data. Page 2 contains a two-unit purchase with two separate 180.00 tax lines. Expected total 2360.00. Page 1 contains a separate fee with total 118.00. A missing tax component must trigger a hold. Manual source assignment was checked in Chrome by selecting a vendor substring and confirming the edit history changed.

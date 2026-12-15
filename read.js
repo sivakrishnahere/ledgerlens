@@ -96,13 +96,22 @@ export async function read(file, force = false, selected = 0) {
             raw,
             grouped,
             kind: classify(raw),
-            total: raw.match(/^Grand Total\s*([₹$]?[\d, .]+)/im)?.[1] || "",
+            total:
+              raw.match(/^TOTAL:\s*.*?((?:₹|INR)\s*[\d,.]+)\s*$/im)?.[1] ||
+              raw.match(/^Grand Total\s*([₹$]?[\d, .]+)/im)?.[1] ||
+              "",
           });
         }
         indexes.set(file, pages);
       }
       pageNumber =
         selected ||
+        pages.findIndex(
+          (p) =>
+            /tax invoice/i.test(p.raw) &&
+            /\bHSN\b/i.test(p.raw) &&
+            /unit price/i.test(p.raw),
+        ) + 1 ||
         pages.findIndex(
           (p) =>
             /^Tax Invoice$/i.test(p.kind) && /Product Title Qty/i.test(p.raw),

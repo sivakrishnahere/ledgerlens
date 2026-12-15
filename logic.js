@@ -1,3 +1,4 @@
+import { parseMarket, marketplace, supplement } from "./layouts.js";
 import { parseGST } from "./gst.js";
 export const labels = {
   vendor: "Vendor",
@@ -11,6 +12,7 @@ export const labels = {
 };
 export const columns = ["Description", "Qty", "Unit price", "Amount"];
 export function extract(text) {
+  if (marketplace(text)) return parseMarket(text);
   if (
     /^(Tax Invoice|Bill of Supply)$/im.test(text) &&
     (/₹/.test(text) || /\b(?:IGST|SGST|CGST|GSTIN)\b/i.test(text)) &&
@@ -100,9 +102,9 @@ export function extract(text) {
     )
   )
     warnings.push("Possible adjustment. Reconcile separately.");
-  if (/[€£₹]|\b(?:EUR|CAD|GBP|INR|AUD)\b/i.test(text))
+  if (/[€£]|\b(?:EUR|CAD|GBP|AUD)\b/i.test(text))
     warnings.push("Possible non-USD invoice.");
-  return { data, sources, warnings };
+  return supplement(text, { data, sources, warnings });
 }
 export function cents(s) {
   if (!/^\d{1,9}(?:\.\d{1,2})?$/.test(s)) return null;
@@ -128,10 +130,14 @@ export function check(d, records = []) {
     issues.push(["due", "Verify due date (YYYY-MM-DD)"]);
   if (date(d.due) && date(d.issued) && d.due < d.issued)
     issues.push(["due", "Due date precedes issue date"]);
-  if (d.currency !== (d.gst ? "INR" : "USD"))
+  if (d.currency !== (d.gst ? "INR" : d.detectedCurrency || "USD"))
     issues.push([
       "currency",
-      d.gst ? "Confirm INR" : "Confirm USD. Other currencies unsupported",
+      d.gst
+        ? "Confirm INR"
+        : "Confirm " +
+          (d.detectedCurrency || "USD") +
+          " or review unsupported currency",
     ]);
   for (const k of ["subtotal", "tax", "total"])
     if (cents(d[k]) === null) issues.push([k, "Check " + k + " amount"]);
@@ -158,7 +164,7 @@ export function check(d, records = []) {
     issues.push([
       "subtotal",
       "Lines add to " +
-        (d.gst ? "₹" : "$") +
+        (d.gst ? "₹" : d.detectedCurrency ? d.detectedCurrency + " " : "$") +
         (sum / 100).toFixed(2) +
         " • check subtotal",
     ]);

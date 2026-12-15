@@ -33,6 +33,7 @@ function zoom(n) {
 $("minus").onclick = () => zoom(scale - 25);
 $("plus").onclick = () => zoom(scale + 25);
 function show(title, text) {
+  $("mapper").hidden = true;
   document.querySelector("h2").textContent = title;
   document.querySelector("pre").textContent = text;
   document.querySelector("dialog").showModal();
@@ -191,7 +192,7 @@ function filter() {
     const amount =
       d.total &&
       Number.isFinite(+d.total) &&
-      ["USD", "INR"].includes(d.currency)
+      ["USD", "INR", "EUR", "GBP", "CAD", "AUD"].includes(d.currency)
         ? new Intl.NumberFormat("en-US", {
             style: "currency",
             currency: d.currency,
@@ -384,6 +385,7 @@ async function inspect(file, force, selected, sample) {
     original.block = "Related credit note found. Reconcile before recording.";
 
   original.referenceOnly =
+    kind === "Continuation" ||
     /note/i.test(kind) ||
     /note/i.test(classify(result.text)) ||
     /^\s*[2-9]\d* of \d+\s*$/im.test(result.text);
@@ -399,7 +401,11 @@ async function inspect(file, force, selected, sample) {
       ":" +
       result.pageNumber
     : "";
-  const ids = [...result.text.matchAll(/^GSTIN\s*[:-]?\s*([A-Z0-9]{15})\b/gim)];
+  const ids = [
+    ...result.text.matchAll(
+      /^(?:GSTIN|GST Registration No\.?)\s*[:-]?\s*([A-Z0-9]{15})\b/gim,
+    ),
+  ];
   const gstin = ids.length === 1 ? ids[0][1].toUpperCase() : "";
   return {
     file,
@@ -445,6 +451,8 @@ function input(value, source, set) {
     last = el.value.trim();
   };
   el.onfocus = () => {
+    const assigned = current.mapped?.[el.id || el.getAttribute("aria-label")];
+    source = assigned || source;
     highlight(source);
     $("source").textContent =
       "Source · " + (source || "No matching line. Check the document.");
@@ -585,6 +593,7 @@ $("download").onclick = () => {
     issues: recorded ? [] : issues,
     warnings: original.warnings,
     sourceLines: original.sources,
+    assignedLines: current.mapped,
   };
   const a = node("a");
   a.href = URL.createObjectURL(
@@ -641,6 +650,7 @@ function openEntry(e) {
   formFields();
   $("confirm").checked = recorded;
   $("reset").disabled = recorded;
+  $("map").disabled = recorded;
   $("ocr").disabled = $("enhance").disabled = recorded;
   document
     .querySelectorAll("#review input,#items button,#add")
@@ -747,6 +757,7 @@ $("reset").onclick = () => {
     JSON.stringify(data),
     JSON.stringify(original.data),
   );
+  current.mapped = {};
   current.data = data = structuredClone(original.data);
   data.items.forEach((r, i) => itemSources.set(r, original.sources.items[i]));
   formFields();
@@ -765,7 +776,9 @@ function indicators(issues) {
           ? "Not shown"
           : result.ocr
             ? "OCR"
-            : k === "tax" && data.gst
+            : (k === "tax" && data.gst) ||
+                (k === "subtotal" &&
+                  original.sources.subtotal?.startsWith("Sum of"))
               ? "Calculated"
               : original.sources[k]
                 ? "PDF text"
@@ -808,3 +821,65 @@ batch(
   ],
   true,
 );
+let selectedLine = "";
+$("map").onclick = () => {
+  const fields = [
+    ...document.querySelectorAll("#fields input,#items input,#amounts input"),
+  ];
+  $("destination").replaceChildren(
+    ...fields.map(
+      (field, i) =>
+        new Option(
+          labels[field.id.slice(2)] || field.getAttribute("aria-label"),
+          i,
+        ),
+    ),
+  );
+  $("selection").value = "";
+  selectedLine = "";
+  show(
+    "Assign from source text",
+    result.text || "No readable text. Retry OCR or type values in the form.",
+  );
+  $("mapper").hidden = false;
+  $("apply").onclick = () => {
+    const target = fields[+$("destination").value];
+    let v = $("selection").value.trim();
+    if (!v) return;
+    if (
+      /^f-(tax|total|subtotal)$/.test(target.id) ||
+      /^(Unit price|Amount) /.test(target.getAttribute("aria-label") || "")
+    ) {
+      v = v
+        .replace(/^(?:₹|£|€|\$|[A-Z]{3})\s*/, "")
+        .replace(/,(?=\d{3}(?:,|\.|$))/g, "");
+    }
+    const id = target.id || target.getAttribute("aria-label");
+    current.mapped ??= {};
+    if (selectedLine) current.mapped[id] = selectedLine;
+    target.value = v;
+    target.dispatchEvent(new Event("input"));
+    target.dispatchEvent(new Event("change"));
+    document.querySelector("dialog").close();
+    target.focus();
+  };
+};
+document.addEventListener("selectionchange", () => {
+  if ($("mapper").hidden || !document.querySelector("dialog").open) return;
+  const range = window.getSelection(),
+    pre = document.querySelector("pre");
+  if (
+    !range?.rangeCount ||
+    range.isCollapsed ||
+    !pre.contains(range.anchorNode) ||
+    !pre.contains(range.focusNode)
+  )
+    return;
+  const v = range.toString().trim();
+  if (!v || v.includes("\n")) return;
+  $("selection").value = v;
+  const offset = range.getRangeAt(0).startOffset;
+  selectedLine =
+    pre.textContent.slice(0, offset).split("\n").pop() +
+    pre.textContent.slice(offset).split("\n")[0];
+});

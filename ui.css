@@ -697,3 +697,27 @@ canvas {
     width: 100%;
   }
 }
+#map {
+  margin-top: 12px;
+  color: #007466;
+}
+#mapper {
+  position: sticky;
+  top: 0;
+  background: white;
+  padding: 8px 0;
+  border-bottom: 1px solid #d7dfe7;
+}
+#mapper label {
+  display: block;
+  margin: 7px 0;
+}
+#destination {
+  margin-left: 12px;
+}
+dialog:has(#mapper:not([hidden])) {
+  width: min(850px, 95vw);
+}
+dialog pre {
+  line-height: 1.8;
+}

@@ -72,3 +72,10 @@ Start with redacted supplier invoices and the original duplicate. Measure missed
 [Download from the repository](demo.mp4). The walkthrough uses timed captures of the running app, including the failure case. No audio.
 ### Comparing OCR with PDF text
 Run OCR on a digital PDF to compare recognition with embedded text. If PDF fields pass validation or have fewer issues, they remain in the form. Use View text to inspect both readings. A valid-looking field can still be wrong. For GST layouts with an unreadable rupee symbol, verify inferred currency.
+### Other supplier layouts
+
+Try **Marketplace GST bundle** for a synthetic two-page example. The product page is selected first. The service fee has its own invoice number. Use Review page to switch. The parser looks for column labels, seller and invoice markers, rather than a specific company. It checks printed line tax against CGST and SGST or IGST and keeps the fee separate. Missing quantity can be inferred as one when unit price less discount equals net. Confirm this against the original.
+
+Additional English layouts can use unit price before quantity, named months, dotted Indian dates and common supplier and total labels. Supported currency labels include INR, USD, GBP, EUR, AUD and CAD for decimal-point amounts. Mixed currencies, decimal commas, handwritten text, multi-page tables and unknown layouts may need manual review.
+
+When automatic extraction misses a field, use **Assign from source text**. Select a single value in the text, choose the destination and apply. You can also type corrections directly, add rows or rerun OCR. Source selection cannot recover text missing from both the PDF layer and OCR. Validation and duplicate holds still apply.
