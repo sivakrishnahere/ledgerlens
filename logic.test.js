@@ -54,3 +54,28 @@ test("conflicting totals", () =>
 test("no assumed tax", () => assert.equal(extract("Total 1").data.tax, ""));
 test("thousands", () =>
   assert.equal(extract("Amount due: $1,234.50").data.total, "1234.50"));
+const gstText = [
+  "Tax Invoice",
+  "Sold By: Example Goods ,",
+  "Invoice Number # DEMO-1",
+  "Invoice Date: 17-03-2026",
+  "Product Title Qty Gross Discounts Taxable SGST CGST ₹ Total ₹",
+  "Notebook 2 256.00 -20.00 200.00 18.00 18.00 236.00",
+  "Total 2 256.00 -20.00 200.00 18.00 18.00 236.00",
+  "Grand Total ₹ 236.00",
+].join("\n");
+test("GST taxable prices, discount, split taxes and date", () => {
+  const { data } = extract(gstText);
+  assert.deepEqual(data.items, [["Notebook", "2", "100.00", "200.00"]]);
+  assert.equal(data.tax, "36.00");
+  assert.equal(data.issued, "2026-03-17");
+  assert.equal(data.currency, "INR");
+  assert.deepEqual(check(data), []);
+});
+test("GST printed total mismatch is held", () => {
+  assert.ok(
+    check(
+      extract(gstText.replace("Grand Total ₹ 236", "Grand Total ₹ 246")).data,
+    ).some(([k]) => k === "total"),
+  );
+});

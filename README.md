@@ -14,7 +14,9 @@ The brief confirms that staff receive PDFs and scans, retype invoices, and have 
 
 ## Assumptions I made
 
-- Single printed English page, up to 12 MB, USD, whole quantities, amounts with at most two decimal places. Use YYYY-MM-DD for confirmed dates. Both dates and explicit tax are required.
+- Printed English PDFs up to 40 pages or a single image, up to 12 MB, USD, whole quantities, amounts with at most two decimal places. Use YYYY-MM-DD for confirmed dates. Both dates and explicit tax are required for the standard USD layout.
+- **PDF bundles:** use Review page to select a document. Each page is extracted separately. Do not record an invoice that spans pages without reconciling all pages manually. Switching pages discards unsaved edits after confirmation.
+- **Indian marketplace invoices:** supported INR layouts include labelled tax invoices and bills of supply with IGST or split GST. Dates on those layouts are DD-MM-YYYY. The grid uses net taxable values after discounts. Missing due dates prompt verification. Descriptions may omit wrapped text. Receipt, credit and debit note pages are reference-only. A credit note containing the selected invoice ID in the PDF text layer triggers a hold. Scanned references may be missed.
 - The demo is for synthetic documents. Local history stores vendor, invoice number, normalized key, total and UTC review date until site data is cleared. It includes recorded samples. Documents stay in the browser. Downloaded JSON includes source evidence and should be handled accordingly.
 - Recording means a clerk checked transcription. It neither approves nor initiates a payment. A real approval requires the council's own controls.
 

@@ -278,3 +278,19 @@ pre {
 [hidden] {
   display: none !important;
 }
+#pager {
+  padding: 10px 18px;
+  background: #eef8f6;
+}
+#pages {
+  max-width: 100%;
+  margin-left: 6px;
+}
+#pager small {
+  display: block;
+  margin-top: 5px;
+}
+#review.reference .pad > :not(#status),
+#review.reference #reset {
+  display: none;
+}

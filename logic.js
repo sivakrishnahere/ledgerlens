@@ -1,3 +1,4 @@
+import { parseGST } from "./gst.js";
 export const labels = {
   vendor: "Vendor",
   number: "Invoice number",
@@ -10,6 +11,12 @@ export const labels = {
 };
 export const columns = ["Description", "Qty", "Unit price", "Amount"];
 export function extract(text) {
+  if (
+    /^(Tax Invoice|Bill of Supply)$/im.test(text) &&
+    /₹/.test(text) &&
+    /Taxable/i.test(text)
+  )
+    return parseGST(text);
   const rows = text
     .split(/\n/)
     .map((x) => x.trim().replace(/\s+/g, " "))
@@ -109,11 +116,15 @@ export function check(d, records = []) {
     if (!norm(d[k])) issues.push([k, "Missing " + labels[k].toLowerCase()]);
   if (!date(d.issued))
     issues.push(["issued", "Verify issue date (YYYY-MM-DD)"]);
-  if (!date(d.due)) issues.push(["due", "Verify due date (YYYY-MM-DD)"]);
+  if ((!d.gst || d.due) && !date(d.due))
+    issues.push(["due", "Verify due date (YYYY-MM-DD)"]);
   if (date(d.due) && date(d.issued) && d.due < d.issued)
     issues.push(["due", "Due date precedes issue date"]);
-  if (d.currency !== "USD")
-    issues.push(["currency", "Confirm USD. Other currencies unsupported"]);
+  if (d.currency !== (d.gst ? "INR" : "USD"))
+    issues.push([
+      "currency",
+      d.gst ? "Confirm INR" : "Confirm USD. Other currencies unsupported",
+    ]);
   for (const k of ["subtotal", "tax", "total"])
     if (cents(d[k]) === null) issues.push([k, "Check " + k + " amount"]);
   if (!d.items.length) issues.push(["items", "No line items found"]);
@@ -138,7 +149,10 @@ export function check(d, records = []) {
   if (cents(d.subtotal) !== sum)
     issues.push([
       "subtotal",
-      "Lines add to $" + (sum / 100).toFixed(2) + " • check subtotal",
+      "Lines add to " +
+        (d.gst ? "₹" : "$") +
+        (sum / 100).toFixed(2) +
+        " • check subtotal",
     ]);
   if (
     cents(d.total) === 0 ||
@@ -149,7 +163,11 @@ export function check(d, records = []) {
   if (match)
     issues.unshift([
       "number",
-      "Possible duplicate • recorded " + match.date + " for $" + match.total,
+      "Possible duplicate • recorded " +
+        match.date +
+        " for " +
+        (match.currency === "INR" ? "₹" : "$") +
+        match.total,
     ]);
   return issues;
 }

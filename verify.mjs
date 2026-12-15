@@ -70,8 +70,10 @@ try {
   console.log(await values());
   assert.equal(await p.inputValue("#f-total"), "1200.00");
   await upload("7.pdf");
-  assert(await p.isHidden("#review"));
-  assert.match(await p.innerText("#message"), /single-page/);
+  assert.equal(await p.locator("#pages option").count(), 2);
+  await p.selectOption("#pages", "2");
+  await p.waitForFunction(() => !document.querySelector("main").inert);
+  assert(await p.isDisabled("#save"));
   await upload("3.pdf");
   await p.fill("#f-issued", "2026-03-04");
   assert(await p.isDisabled("#save"));

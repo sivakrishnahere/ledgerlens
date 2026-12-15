@@ -1,3 +1,4 @@
+import { classify } from "./gst.js";
 import { read } from "./read.js";
 import { labels, columns, extract, key, check } from "./logic.js";
 const $ = (id) => document.getElementById(id);
@@ -41,7 +42,15 @@ $("history").onclick = () =>
     "Local review history",
     records()
       .map(
-        (r) => r.date + "   " + r.vendor + "   " + r.number + "   $" + r.total,
+        (r) =>
+          r.date +
+          "   " +
+          r.vendor +
+          "   " +
+          r.number +
+          "   " +
+          (r.currency === "INR" ? "₹" : "$") +
+          r.total,
       )
       .join("\n") || "No reviews recorded in this browser.",
   );
@@ -57,8 +66,13 @@ $("samples").onchange = (e) => {
   e.target.value = "";
   if (name) load(name);
 };
-$("ocr").onclick = () => load(file, true);
-async function load(input, force = false) {
+$("ocr").onclick = () => load(file, true, result.pageNumber);
+$("pages").onchange = () => {
+  const n = Number($("pages").value);
+  $("pages").value = result.pageNumber;
+  load(file, false, n);
+};
+async function load(input, force = false, selected = 0) {
   if (
     data &&
     !recorded &&
@@ -67,6 +81,7 @@ async function load(input, force = false) {
   )
     return;
   document.querySelector("main").inert = true;
+  $("pager").hidden = true;
   $("review").hidden = true;
   $("paper").textContent = force ? "Running OCR…" : "Reading document…";
   $("filename").textContent = "Source document";
@@ -76,8 +91,51 @@ async function load(input, force = false) {
     file = sample
       ? new File([await (await fetch("./" + input)).blob()], input)
       : input;
-    result = await read(file, force);
+    result = await read(file, force, selected);
+    $("pages").replaceChildren(
+      ...result.pages.map(
+        (p, i) =>
+          new Option(
+            i +
+              1 +
+              " / " +
+              result.pages.length +
+              " · " +
+              p.kind +
+              " " +
+              p.total,
+            i + 1,
+          ),
+      ),
+    );
+    $("pages").value = result.pageNumber;
+    $("pager").hidden = result.pages.length < 2;
+    $("paper").scrollTop = 0;
     original = extract(result.text);
+    const kind =
+      result.pages[result.pageNumber - 1]?.kind || classify(result.text);
+    if (/note/i.test(kind) || /note/i.test(classify(result.text)))
+      original.block = "Supporting note only. Do not record as an invoice.";
+    if (result.pages.length > 1)
+      original.warnings.push(
+        "Page " +
+          result.pageNumber +
+          " only. Check related pages before recording.",
+      );
+    if (
+      original.data.number &&
+      result.pages.some(
+        (p) =>
+          /credit note/i.test(p.kind) && p.raw.includes(original.data.number),
+      )
+    )
+      original.block = "Related credit note found. Reconcile before recording.";
+
+    original.referenceOnly =
+      /note/i.test(kind) ||
+      /note/i.test(classify(result.text)) ||
+      /^\s*[2-9]\d* of \d+\s*$/im.test(result.text);
+    $("review").classList.toggle("reference", original.referenceOnly);
     $("paper").replaceChildren(result.canvas);
     zoom(100);
     $("filename").textContent = (sample ? "Sample  /  " : "") + file.name;
@@ -103,8 +161,12 @@ function reset() {
   $("fields").replaceChildren();
   $("amounts").replaceChildren();
   for (const [k, title] of Object.entries(labels)) {
-    const label = node("label", title);
+    const label = node(
+      "label",
+      data.gst && k === "due" ? "Due date (if shown)" : title,
+    );
     const el = input(data[k], original.sources[k], (v) => (data[k] = v));
+    if (data.gst && k === "due") el.placeholder = "Not shown";
     el.id = "f-" + k;
     label.append(el);
     $(["subtotal", "tax", "total"].includes(k) ? "amounts" : "fields").append(
@@ -133,7 +195,9 @@ function input(value, source, set) {
 function drawItems() {
   const head = node("div");
   head.className = "cols";
-  columns.forEach((c) => head.append(node("span", c)));
+  (data.gst ? ["Description", "Qty", "Net unit", "Taxable"] : columns).forEach(
+    (c) => head.append(node("span", c)),
+  );
   $("items").replaceChildren(head);
   data.items.forEach((row, i) => {
     const line = node("div");
@@ -165,7 +229,15 @@ function changed() {
   validate();
 }
 function validate() {
+  if (original.referenceOnly) {
+    $("status").className = "warn";
+    $("status").textContent =
+      "Supporting page · View only. Select an invoice from the page menu to review its fields.";
+    $("save").disabled = true;
+    return [["document", "Reference only"]];
+  }
   const issues = check(data, records());
+  if (original.block) issues.unshift(["document", original.block]);
   const warnings = [...original.warnings];
   if (result.ocr) warnings.push("OCR used. Verify every digit and row.");
   for (const k of [...Object.keys(labels), "items"])
@@ -218,6 +290,7 @@ $("save").onclick = () => {
     vendor: data.vendor,
     number: data.number,
     total: data.total,
+    currency: data.currency,
   });
   try {
     localStorage.setItem("ledgerlens-v1", JSON.stringify(list));
@@ -233,6 +306,7 @@ $("download").onclick = () => {
     status: recorded ? "recorded" : issues.length ? "hold" : "draft",
     verified: $("confirm").checked,
     method: $("method").textContent,
+    page: result.pageNumber,
     invoice: data,
     original: original.data,
     issues: recorded ? [] : issues,

@@ -2,7 +2,9 @@ import * as pdf from "pdfjs-dist";
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { createWorker } from "tesseract.js";
 pdf.GlobalWorkerOptions.workerSrc = worker;
+import { classify } from "./gst.js";
 let engine;
+const indexes = new WeakMap();
 async function recognize(canvas) {
   const base = new URL("./ocr/", document.baseURI).href;
   engine ??= createWorker("eng", 1, {
@@ -38,10 +40,12 @@ function lines(items) {
     )
     .join("\n");
 }
-export async function read(file, force = false) {
+export async function read(file, force = false, selected = 0) {
   if (file.size > 12 * 1024 * 1024) throw Error("Choose a file under 12 MB.");
   const canvas = document.createElement("canvas"),
     ctx = canvas.getContext("2d");
+  let pages = [],
+    pageNumber = 1;
   let text = "",
     ocr = false;
   if (/\.pdf$/i.test(file.name)) {
@@ -50,18 +54,38 @@ export async function read(file, force = false) {
       isEvalSupported: false,
     }).promise;
     try {
-      if (doc.numPages !== 1)
-        throw Error(
-          "Only single-page invoices are supported. Refer this document for manual review.",
-        );
-      const page = await doc.getPage(1);
+      if (doc.numPages > 40)
+        throw Error("Split files longer than 40 pages into smaller bundles.");
+      pages = indexes.get(file);
+      if (!pages) {
+        pages = [];
+        for (let n = 1; n <= doc.numPages; n++) {
+          const page = await doc.getPage(n);
+          const raw = lines((await page.getTextContent()).items);
+          pages.push({
+            raw,
+            kind: classify(raw),
+            total: raw.match(/^Grand Total\s*([₹$]?[\d, .]+)/im)?.[1] || "",
+          });
+        }
+        indexes.set(file, pages);
+      }
+      pageNumber =
+        selected ||
+        pages.findIndex(
+          (p) =>
+            /^Tax Invoice$/i.test(p.kind) && /Product Title Qty/i.test(p.raw),
+        ) + 1 ||
+        pages.findIndex((p) => /^(?:Tax )?Invoice$/i.test(p.kind)) + 1 ||
+        1;
+      const page = await doc.getPage(pageNumber);
       const viewport = page.getViewport({
         scale: Math.min(2.6, 2600 / Math.max(...page.view.map(Math.abs))),
       });
       canvas.width = viewport.width;
       canvas.height = viewport.height;
       await page.render({ canvasContext: ctx, viewport }).promise;
-      text = lines((await page.getTextContent()).items);
+      text = pages[pageNumber - 1].raw;
     } finally {
       await doc.destroy();
     }
@@ -81,5 +105,5 @@ export async function read(file, force = false) {
     text = await recognize(canvas);
     ocr = true;
   }
-  return { canvas, text, ocr };
+  return { canvas, text, ocr, pages, pageNumber };
 }
