@@ -1,3 +1,4 @@
+import { adapt } from "./adaptive.js";
 import { parseMarket, marketplace, supplement } from "./layouts.js";
 import { parseGST } from "./gst.js";
 export const labels = {
@@ -50,7 +51,7 @@ export function extract(text) {
   );
   data.issued = pick(
     "issued",
-    /^(?:invoice date|issued on|issue date|date issued|date)\s*:?\s+(.+)$/i,
+    /^(?:invoice date|issued on|issue date|date issued|date(?! of ))\s*:?\s+(.+)$/i,
   );
   data.due = pick(
     "due",
@@ -104,7 +105,7 @@ export function extract(text) {
     warnings.push("Possible adjustment. Reconcile separately.");
   if (/[€£]|\b(?:EUR|CAD|GBP|AUD)\b/i.test(text))
     warnings.push("Possible non-USD invoice.");
-  return supplement(text, { data, sources, warnings });
+  return adapt(text, supplement(text, { data, sources, warnings }));
 }
 export function cents(s) {
   if (!/^\d{1,9}(?:\.\d{1,2})?$/.test(s)) return null;
@@ -160,13 +161,13 @@ export function check(d, records = []) {
       ]);
     sum += amount || 0;
   });
-  if (cents(d.subtotal) !== sum)
+  if (cents(d.taxInclusive ? d.total : d.subtotal) !== sum)
     issues.push([
       "subtotal",
       "Lines add to " +
         (d.gst ? "₹" : d.detectedCurrency ? d.detectedCurrency + " " : "$") +
         (sum / 100).toFixed(2) +
-        " • check subtotal",
+        (d.taxInclusive ? " • check inclusive total" : " • check subtotal"),
     ]);
   if (
     cents(d.total) === 0 ||

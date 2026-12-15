@@ -79,3 +79,9 @@ Try **Marketplace GST bundle** for a synthetic two-page example. The product pag
 Additional English layouts can use unit price before quantity, named months, dotted Indian dates and common supplier and total labels. Supported currency labels include INR, USD, GBP, EUR, AUD and CAD for decimal-point amounts. Mixed currencies, decimal commas, handwritten text, multi-page tables and unknown layouts may need manual review.
 
 When automatic extraction misses a field, use **Assign from source text**. Select a single value in the text, choose the destination and apply. You can also type corrections directly, add rows or rerun OCR. Source selection cannot recover text missing from both the PDF layer and OCR. Validation and duplicate holds still apply.
+
+### Local retail fallback
+
+Try **Retail receipt · tax included**. The [fallback](adaptive.js) compares short field labels using a nearest-neighbour classifier based on overlapping three-character sequences. It only proposes missing fields when a candidate is sufficiently distinct. It can also identify store headings and interpret quantity, MRP, discount and amount columns. An explicit tax-inclusive label and matching gross row sum are required to compare rows to the inclusive total. GST components must still reconcile. Check highlighted suggestions manually.
+
+This is a small browser-side classifier, not a cloud vision model. It has no provider key and sends no document to a model service. It has not been validated against real Myntra, H&M or Zudio receipts. Unknown languages, missing labels, rounding adjustments and difficult photos may need manual entry.

@@ -466,9 +466,12 @@ function input(value, source, set) {
 function drawItems() {
   const head = node("div");
   head.className = "cols";
-  (data.gst ? ["Description", "Qty", "Net unit", "Taxable"] : columns).forEach(
-    (c) => head.append(node("span", c)),
-  );
+  (data.taxInclusive
+    ? ["Description", "Qty", "Unit incl.", "Gross"]
+    : data.gst
+      ? ["Description", "Qty", "Net unit", "Taxable"]
+      : columns
+  ).forEach((c) => head.append(node("span", c)));
   $("items").replaceChildren(head);
   data.items.forEach((row, i) => {
     const line = node("div");
@@ -593,6 +596,7 @@ $("download").onclick = () => {
     issues: recorded ? [] : issues,
     warnings: original.warnings,
     sourceLines: original.sources,
+    fieldEvidence: original.evidence,
     assignedLines: current.mapped,
   };
   const a = node("a");
@@ -774,15 +778,16 @@ function indicators(issues) {
         ? "Edited"
         : !data[k]
           ? "Not shown"
-          : result.ocr
-            ? "OCR"
-            : (k === "tax" && data.gst) ||
-                (k === "subtotal" &&
-                  original.sources.subtotal?.startsWith("Sum of"))
-              ? "Calculated"
-              : original.sources[k]
-                ? "PDF text"
-                : "Inferred";
+          : original.evidence?.[k] ||
+            (result.ocr
+              ? "OCR"
+              : (k === "tax" && data.gst) ||
+                  (k === "subtotal" &&
+                    original.sources.subtotal?.startsWith("Sum of"))
+                ? "Calculated"
+                : original.sources[k]
+                  ? "PDF text"
+                  : "Inferred");
     badge.className = "evidence" + (bad ? " flag" : "");
   }
   $("why").hidden =
