@@ -1,0 +1,123 @@
+import {read} from './read.js'
+import {labels,columns,extract,key,check} from './logic.js'
+const $=id=>document.getElementById(id)
+const node=(tag,text='')=>{const el=document.createElement(tag);el.textContent=text;return el}
+let file,result,original,data,scale=100,recorded=false
+const records=()=>JSON.parse(localStorage.getItem('ledgerlens-v1')||'[]')
+function notify(s=''){$('message').hidden=!s;$('message').textContent=s}
+function zoom(n){
+ scale=Math.min(250,Math.max(50,n))
+ $('scale').textContent=scale+'%'
+ result.canvas.style.width=scale+'%'
+}
+$('minus').onclick=()=>zoom(scale-25)
+$('plus').onclick=()=>zoom(scale+25)
+function show(title,text){
+ document.querySelector('h2').textContent=title
+ document.querySelector('pre').textContent=text
+ document.querySelector('dialog').showModal()
+}
+$('history').onclick=()=>show('Local review history',records().map(r=>r.date+'   '+r.vendor+'   '+r.number+'   $'+r.total).join('\n')||'No reviews recorded in this browser.')
+$('raw').onclick=()=>show('Source text',result.text||'No readable text')
+$('upload').onclick=()=>$('file').click()
+$('file').onchange=e=>{const f=e.target.files[0];if(f)load(f);e.target.value=''}
+$('samples').onchange=e=>{const name=e.target.value;e.target.value='';if(name)load(name)}
+$('ocr').onclick=()=>load(file,true)
+async function load(input,force=false){
+ if(data&&!recorded&&JSON.stringify(data)!==JSON.stringify(original.data)&&!window.confirm('Discard unsaved edits?'))return
+ document.querySelector('main').inert=true
+ $('review').hidden=true; $('paper').textContent=force?'Running OCR…':'Reading document…'
+ $('filename').textContent='Source document'
+ notify()
+ try{
+  const sample=typeof input==='string'
+  file=sample?new File([await (await fetch('./'+input)).blob()],input):input
+  result=await read(file,force)
+  original=extract(result.text)
+  $('paper').replaceChildren(result.canvas);zoom(100)
+  $('filename').textContent=(sample?'Sample  /  ':'')+file.name
+  $('method').textContent=result.ocr?'Tesseract · English OCR':'PDF text layer'
+  $('review').hidden=false;reset()
+ }catch(e){
+  data=null;result=null
+  $('paper').textContent='Choose another invoice to continue.'
+  notify(e.message||'Unable to read file')
+ }finally{
+  document.querySelector('main').inert=false
+  for(const id of ['plus','minus','raw','ocr'])$(id).disabled=!result
+ }
+}
+function reset(){
+ data=structuredClone(original.data);recorded=false
+ $('source').textContent='Select a field to see its source line.'
+ $('fields').replaceChildren();$('amounts').replaceChildren()
+ for(const [k,title] of Object.entries(labels)){
+  const label=node('label',title)
+  const el=input(data[k],original.sources[k],v=>data[k]=v)
+  el.id='f-'+k;label.append(el)
+  $(['subtotal','tax','total'].includes(k)?'amounts':'fields').append(label)
+ }
+ data.items.forEach((row,i)=>itemSources.set(row,original.sources.items[i]))
+ drawItems()
+}
+$('reset').onclick=reset
+function input(value,source,set){
+ const el=node('input')
+ el.value=value;el.placeholder='Missing'
+ el.onfocus=()=>$('source').textContent='Source · '+(source||'No matching line. Check the document.')
+ el.oninput=()=>{set(el.value.trim());changed()}
+ return el
+}
+function drawItems(){
+ const head=node('div');head.className='cols'
+ columns.forEach(c=>head.append(node('span',c)))
+ $('items').replaceChildren(head)
+ data.items.forEach((row,i)=>{
+  const line=node('div');line.className='cols'
+  row.forEach((v,j)=>{
+   const el=input(v,itemSources.get(row),x=>row[j]=x)
+   el.setAttribute('aria-label',columns[j]+' '+(i+1));line.append(el)
+  })
+  const del=node('button','×')
+  del.setAttribute('aria-label','Remove line '+(i+1))
+  del.onclick=()=>{data.items.splice(i,1);drawItems()}
+  line.append(del);$('items').append(line)
+ })
+ changed()
+}
+const itemSources=new WeakMap()
+$('add').onclick=()=>{data.items.push(['','','','']);drawItems()}
+function changed(){recorded=false;$('confirm').checked=false;validate()}
+function validate(){
+ const issues=check(data,records())
+ const warnings=[...original.warnings]
+ if(result.ocr)warnings.push('OCR used. Verify every digit and row.')
+ for(const k of [...Object.keys(labels),'items'])$(k==='items'?k:'f-'+k).classList.toggle('bad',issues.some(([id])=>id===k))
+ const box=$('status')
+ const blocked=issues.length>0
+ const pending=warnings.length&&!$('confirm').checked
+ box.className=!recorded&&(blocked||pending)?'warn':''
+ box.replaceChildren(node('b',recorded?'Review recorded locally':blocked?'Hold for review':pending?'Verify against original':$('confirm').checked?'Ready to record':'Checks passed · confirm against original'))
+ if(!recorded){
+  for(const msg of [...issues.map(x=>x[1]),...warnings])box.append(node('div',msg))
+  if(!blocked)box.append(node('div','Amounts balance · No matching vendor and number in local history'))
+ }
+ $('save').disabled=blocked||recorded||!$('confirm').checked
+ return issues
+}
+$('confirm').onchange=validate
+window.addEventListener('storage',()=>{if(data)validate()})
+$('save').onclick=()=>{
+ if(validate().length||!$('confirm').checked||recorded)return
+ const list=records()
+ list.unshift({key:key(data),date:new Date().toISOString().slice(0,10),vendor:data.vendor,number:data.number,total:data.total})
+ try{localStorage.setItem('ledgerlens-v1',JSON.stringify(list));recorded=true;validate()}
+ catch{notify('Browser storage unavailable. Review was not saved.')}
+}
+$('download').onclick=()=>{
+ const issues=validate()
+ const payload={status:recorded?'recorded':issues.length?'hold':'draft',verified:$('confirm').checked,method:$('method').textContent,invoice:data,original:original.data,issues:recorded?[]:issues,warnings:original.warnings}
+ const a=node('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}))
+ a.download='invoice-review.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+}
+load('1.pdf')
