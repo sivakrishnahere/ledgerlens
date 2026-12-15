@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
-<script type="module" crossorigin src="./assets/index-DS4dFJvV.js"></script>
-<link rel="stylesheet" crossorigin href="./assets/index-C_yLQ4jC.css">
+<script type="module" crossorigin src="./assets/index-DKP9iMsM.js"></script>
+<link rel="stylesheet" crossorigin href="./assets/index-DnIFbb5G.css">
 
   <meta charset="utf-8" /><meta
     name="viewport"
@@ -53,6 +53,7 @@
         <option value="6.pdf">Reversed dates</option>
         <option value="scan.png">Photocopied scan</option>
         <option value="faint.jpg">Low-quality photo</option>
+        <option value="marketplace.pdf">Marketplace GST bundle</option>
         <option value="services.pdf">Service provider</option>
         <option value="scanned.pdf">Image-only PDF</option>
       </select>
@@ -189,6 +190,7 @@
           <div class="pad">
             <div id="status" role="status">Reading invoice…</div>
             <div id="fields"></div>
+            <button id="map" type="button">Assign from source text</button>
             <div id="source">Select a field to see its source line.</div>
             <div class="row">
               <b>Line items</b>
@@ -223,6 +225,15 @@
   <dialog>
     <form method="dialog"><button>Close</button></form>
     <h2></h2>
+    <div id="mapper" hidden>
+      <p>
+        Select the exact value in the source text below. Choose a destination,
+        then apply. For dates use YYYY-MM-DD.
+      </p>
+      <label>Destination<select id="destination"></select></label
+      ><label>Selected value<input id="selection" /></label
+      ><button id="apply" class="primary">Apply value</button>
+    </div>
     <pre></pre>
   </dialog>
 </html>
