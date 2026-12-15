@@ -5,6 +5,7 @@ const browser = await chromium.launch({ channel: "chrome" });
 try {
   const p = await browser.newPage();
   await p.goto(process.argv[2] || "http://localhost:5173/");
+  await p.locator("#entries tr").first().click();
   await p.waitForSelector("canvas");
   const status = () => p.innerText("#status");
   const values = () =>
@@ -51,6 +52,7 @@ try {
   await p.check("#confirm");
   await p.click("#save");
   await p.reload();
+  await p.locator("#entries tr").first().click();
   await p.waitForSelector("canvas");
   assert.match(await status(), /duplicate/);
   for (const filename of ["scan.png", "scanned.pdf"]) {
@@ -80,6 +82,9 @@ try {
   await p.selectOption("#pages", "2");
   await p.waitForFunction(() => !document.querySelector("main").inert);
   assert(await p.isDisabled("#save"));
+  await p.click("#back");
+  p.once("dialog", (d) => d.accept());
+  await p.click("#clear");
   await upload("3.pdf");
   await p.fill("#f-issued", "2026-03-04");
   assert(await p.isDisabled("#save"));

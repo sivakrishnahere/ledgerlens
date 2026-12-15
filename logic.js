@@ -32,7 +32,7 @@ export function extract(text) {
   }
   data.vendor = pick(
     "vendor",
-    /^(?:vendor|supplier|from|seller)\s*[:\-]?\s+(.+)$/i,
+    /^(?:vendor|supplier|from|seller|sold by|billed by|vendor name)\s*[:\-]?\s+(.+)$/i,
   );
   if (
     !data.vendor &&
@@ -48,21 +48,25 @@ export function extract(text) {
   );
   data.issued = pick(
     "issued",
-    /^(?:invoice date|issue date|date issued|date)\s*:?\s+(.+)$/i,
+    /^(?:invoice date|issued on|issue date|date issued|date)\s*:?\s+(.+)$/i,
   );
   data.due = pick(
     "due",
-    /^(?:due date|date due|payment due|due)\s*:?\s+(.+)$/i,
+    /^(?:due date|pay by|date due|payment due|due)\s*:?\s+(.+)$/i,
   );
   data.currency =
     pick("currency", /^currency\s*:?\s+([a-z]{3})$/i).toUpperCase() ||
     (/\bUSD\b/i.test(text) ? "USD" : "");
+  for (const k of ["issued", "due"]) {
+    data[k] = data[k].replace(/^(\d{4})\/(\d{2})\/(\d{2})$/, "$1-$2-$3");
+  }
   const money =
     "(?:USD\\s*)?\\$?\\s*(-?(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?)";
   for (const [key, label] of Object.entries({
     subtotal: "sub ?total",
-    tax: "(?:sales )?tax|vat",
-    total: "(?:grand )?total|amount due|balance due|total due",
+    tax: "(?:sales )?tax|tax amount|vat|total tax",
+    total:
+      "(?:grand )?total|amount due|balance due|total due|invoice total|amount payable",
   })) {
     data[key] = pick(
       key,

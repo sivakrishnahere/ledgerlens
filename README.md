@@ -6,7 +6,7 @@
 
 A scan and a PDF can describe the same bill. Retyping both perfectly could still lead to a second payment. A clerk needs a way to check what the document says, whether the numbers agree, and whether someone has seen this invoice before.
 
-**Try the duplicate in one minute.** In a fresh browser profile, compare the opening sample with its fields, tick the confirmation box and record the review. Choose **Photocopied scan**. The file is different, but the vendor and reference match. The tool holds it even though the rows add up.
+**Try the duplicate in one minute.** In a fresh browser profile, open Harbor Office Supply and compare the sample with its fields, tick the confirmation box and record the review. Choose **Photocopied scan**. The file is different, but the vendor and reference match. The tool holds it even though the rows add up.
 
 ## Questions I asked (and the answers), and questions I'd still ask
 
@@ -17,7 +17,7 @@ The brief confirms that staff receive PDFs and scans, retype invoices, and have 
 - Printed English PDFs up to 40 pages or a single image, up to 12 MB, USD, whole quantities, amounts with at most two decimal places. Use YYYY-MM-DD for confirmed dates. Both dates and explicit tax are required for the standard USD layout.
 - **PDF bundles:** use Review page to select a document. Each page is extracted separately. Do not record an invoice that spans pages without reconciling all pages manually. Switching pages discards unsaved edits after confirmation.
 - **Indian marketplace invoices:** supported INR layouts include labelled tax invoices and bills of supply with IGST or split GST. Dates on those layouts are DD-MM-YYYY. The grid uses net taxable values after discounts. Missing due dates prompt verification. Descriptions may omit wrapped text. Receipt, credit and debit note pages are reference-only. A credit note containing the selected invoice ID in the PDF text layer triggers a hold. Scanned references may be missed.
-- The demo is for synthetic documents. Local history stores vendor, invoice number, normalized key, total and UTC review date until site data is cleared. It includes recorded samples. Documents stay in the browser. Downloaded JSON includes source evidence and should be handled accordingly.
+- The demo is for synthetic documents. Local history stores vendor, invoice number, normalized key, file fingerprint and page, issue date, GSTIN when detected, amount, currency, timestamp and edit log until site data is cleared. It includes recorded samples. Documents stay in the browser. Downloaded JSON includes source evidence and should be handled accordingly.
 - Recording means a clerk checked transcription. It neither approves nor initiates a payment. A real approval requires the council's own controls.
 
 ## What I built and how to run it
@@ -31,6 +31,16 @@ npm run dev
 ~~~
 
 Open the URL Vite prints. For a static build run `npm run build` and serve `dist/` over HTTP. The public version is a static build on the gh-pages branch. The repository also includes the demo MP4.
+
+### Review workspace
+
+The overview starts with six synthetic examples. Try the Duplicates filter to see why two variants of the Atlas vendor name match. Adding your own files replaces the starter batch. Choose or drop up to 12 files. They run sequentially to avoid competing OCR jobs. The queue lives in this tab. Reloading discards drafts. **Clear queue** leaves saved review history intact.
+
+- Search by vendor, filename or reference. The progress ring counts recorded reviews in this queue. **Ready** means the automated checks found no blocking issue. It still requires confirmation.
+- Focus a field or line cell to find the corresponding document line. Highlighting requires a unique source line with coordinates. OCR can merge rows. Labels indicate the source or a validation problem, not a calibrated probability.
+- **Enhance scan** retries OCR on a grayscale, higher-contrast copy. Compare with the untouched preview. This can also make a poor scan worse.
+- The queue compares each file with earlier entries and local history. [Duplicate rules](desk.js) check matching SHA-256 fingerprints and page numbers, vendor and reference, a single detected GSTIN with the same reference, and vendor spelling variants. Similar OCR references also need matching dates, totals and currency. These checks can miss aliases or incorrectly hold different bills. Escalate matches outside this tool.
+- Excel and CSV contain filtered summaries, one selected page per document. JSON includes individual rows, original values and corrections. Recorded changes retain old and new values, times and an optional reason in browser storage. This audit history is editable browser data and has no authenticated reviewer identity. Avoid sensitive notes.
 
 ### How it works
 
@@ -47,7 +57,7 @@ The duplicate key removes punctuation and case outside ASCII letters and numbers
 
 ## How I checked it works
 
-[Verification log](VERIFICATION.md) lists inputs, observations and failures. Run `npm test` for logic tests. With Chrome installed and the dev server running, run `node verify.mjs http://localhost:5173/` in another terminal, substituting the displayed URL. It uses an isolated browser profile.
+[Verification log](VERIFICATION.md) lists inputs, observations and failures. Run `npm test` for logic tests. With Chrome installed and the dev server running, run `node verify.mjs http://localhost:5173/` in another terminal, substituting the displayed URL. Run `node batch.mjs http://localhost:5173/` for the queue, exports, highlighting, scan enhancement and corrections. Both scripts use isolated browser profiles.
 
 ## How I used AI tools
 

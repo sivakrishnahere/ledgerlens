@@ -6,31 +6,40 @@
   />
   <link rel="icon" href="data:," /><title>LedgerLens • Invoice review</title>
   <link rel="stylesheet" href="./style.css" />
+  <link rel="stylesheet" href="./ui.css" />
   <header>
     <div class="wrap row">
       <strong
-        ><svg width="33" height="33" viewBox="0 0 32 32" aria-hidden="true">
-          <rect width="32" height="32" rx="9" fill="#087462" />
+        ><svg width="36" height="36" viewBox="0 0 36 36" fill="none">
+          <rect width="36" height="36" rx="11" fill="#0d2636" />
           <path
-            d="M9 8h14M9 13h9M9 20l5 5 10-11"
-            stroke="white"
-            stroke-width="2.5"
-            fill="none"
-          />
-        </svg>
-        LedgerLens</strong
-      ><span class="sub">Accounts payable</span>
+            d="m8 14 10-6 10 6-10 6zM8 19l10 6 10-6M8 24l10 6 10-6"
+            stroke="#67efcd"
+            stroke-width="2"
+            stroke-linejoin="round"
+          /></svg
+        >LedgerLens</strong
+      >
+      <nav>
+        <button id="home" class="active">
+          <i data-lucide="layout-dashboard"></i>Overview</button
+        ><button id="reviewTab"><i data-lucide="scan-line"></i>Review</button
+        ><button id="history"><i data-lucide="history"></i>History</button>
+      </nav>
       <div class="grow"></div>
-      <button id="history">Local history</button>
+      <small class="local"
+        ><i data-lucide="shield-check"></i>Local processing</small
+      ><button id="help" aria-label="Help">
+        <i data-lucide="circle-help"></i>
+      </button>
     </div>
   </header>
   <main class="wrap">
     <div class="row title">
       <div class="grow">
-        <h1>Invoice review</h1>
-        <small
-          >PDF up to 40 pages, JPG or PNG · Up to 12 MB · Processed on this
-          device</small
+        <h1 id="heading">Invoice overview</h1>
+        <small id="subtitle"
+          >Track exceptions and review invoices before recording.</small
         >
       </div>
       <select aria-label="Load a sample" id="samples">
@@ -49,65 +58,165 @@
       <input
         id="file"
         type="file"
+        multiple
         accept=".pdf,.png,.jpg,.jpeg"
         hidden
-      /><button class="primary" id="upload">↑ &nbsp; Upload invoice</button>
+      /><button class="primary" id="upload">
+        <i data-lucide="upload"></i> Upload invoices
+      </button>
     </div>
     <div id="message" role="alert" hidden></div>
-    <div class="grid">
-      <section id="left">
-        <div class="row head">
-          <b id="filename">Source document</b>
-          <div class="grow"></div>
-          <button id="minus" aria-label="Zoom out">−</button
-          ><small id="scale">100%</small
-          ><button id="plus" aria-label="Zoom in">+</button>
+    <div id="busy" role="status" hidden></div>
+    <div id="overview">
+      <div id="hero">
+        <svg
+          id="wave"
+          viewBox="0 0 1100 220"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id="sea">
+              <stop stop-color="#22e0cd" stop-opacity="0" />
+              <stop offset=".5" stop-color="#40e6cf" />
+              <stop offset="1" stop-color="#77a2ff" />
+            </linearGradient>
+          </defs>
+        </svg>
+        <div id="summary">
+          <div id="mode">SAMPLE QUEUE</div>
+          <div id="headline"></div>
+          <div id="breakdown"></div>
         </div>
-        <div id="pager" hidden>
-          <label
-            >Review page
-            <select id="pages"></select></label
-          ><small>Separate page reviews · No totals combined</small>
+        <div id="progress">
+          <div><b id="percent"></b><small>Recorded</small></div>
         </div>
-        <div id="paper"></div>
-        <div class="row foot">
-          <small id="method"></small>
+      </div>
+      <div id="metrics"></div>
+      <section id="queue">
+        <div class="row tools">
+          <b>Review queue</b><small id="count"></small>
           <div class="grow"></div>
-          <button id="ocr">Run OCR</button><button id="raw">View text</button>
+          <div class="search">
+            <i data-lucide="search"></i
+            ><input
+              type="search"
+              placeholder="Search vendor or invoice"
+              id="search"
+              aria-label="Search queue"
+            />
+          </div>
+          <select aria-label="Filter status" id="filter">
+            <option value="">All statuses</option>
+            <option>Ready</option>
+            <option>Needs review</option>
+            <option>Duplicate</option>
+            <option>Recorded</option>
+            <option>Failed</option>
+            <option>Reference</option>
+          </select>
+          <select id="export" aria-label="Export queue">
+            <option value="">Export</option>
+            <option value="xlsx">Excel (.xlsx)</option>
+            <option value="csv">CSV</option>
+          </select>
+        </div>
+        <div id="table">
+          <table>
+            <thead>
+              <tr>
+                <th>Vendor</th>
+                <th>Invoice no.</th>
+                <th>Issue date</th>
+                <th>Amount</th>
+                <th>Status</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="entries"></tbody>
+          </table>
+        </div>
+        <div class="row tools">
+          <small class="grow"
+            >Drop files here · Up to 12 files, 12 MB each · PDF, JPG or
+            PNG</small
+          ><button id="clear">Clear queue</button>
         </div>
       </section>
-      <section id="review">
-        <div class="row head">
-          <b>Extracted details</b>
-          <div class="grow"></div>
-          <button id="reset">Reset edits</button>
-        </div>
-        <div class="pad">
-          <div id="status" role="status">Reading invoice…</div>
-          <div id="fields"></div>
-          <div id="source">Select a field to see its source line.</div>
-          <div class="row">
-            <b>Line items</b>
+    </div>
+    <div id="workspace" hidden>
+      <div class="row switch">
+        <button id="back">← Queue</button
+        ><select id="choose" aria-label="Select document"></select>
+        <div class="grow"></div>
+        <button id="audit">Edit history</button>
+      </div>
+      <div class="grid">
+        <section id="left">
+          <div class="row head">
+            <b id="filename">Source document</b>
             <div class="grow"></div>
-            <button id="add">+ Add row</button>
+            <button id="minus" aria-label="Zoom out">−</button
+            ><small id="scale">100%</small
+            ><button id="plus" aria-label="Zoom in">+</button>
           </div>
-          <div id="items"></div>
-          <div id="amounts"></div>
-          <label class="confirm"
-            ><input type="checkbox" id="confirm" /> I checked all fields and
-            rows against the original.</label
-          >
-          <div class="row">
-            <button id="download">Export JSON</button>
+          <div id="pager" hidden>
+            <label
+              >Review page
+              <select id="pages"></select></label
+            ><small>Separate page reviews · No totals combined</small>
+          </div>
+          <div id="paper"></div>
+          <div class="row foot">
+            <small id="method"></small>
             <div class="grow"></div>
-            <button class="primary" id="save" disabled>Record review</button>
+            <button
+              id="enhance"
+              title="Retry OCR with grayscale and stronger contrast"
+            >
+              Enhance scan</button
+            ><button id="ocr">Run OCR</button
+            ><button id="raw">View text</button>
           </div>
-          <small class="note"
-            >Checks use this browser’s history only. Recording never sends
-            payment.</small
-          >
-        </div>
-      </section>
+        </section>
+        <section id="review">
+          <div class="row head">
+            <b>Extracted details</b>
+            <div class="grow"></div>
+            <button id="reset">Reset edits</button>
+          </div>
+          <div class="pad">
+            <div id="status" role="status">Reading invoice…</div>
+            <div id="fields"></div>
+            <div id="source">Select a field to see its source line.</div>
+            <div class="row">
+              <b>Line items</b>
+              <div class="grow"></div>
+              <button id="add">+ Add row</button>
+            </div>
+            <div id="items"></div>
+            <div id="amounts"></div>
+            <label id="why" hidden
+              >Correction reason (optional)<input
+                id="reason"
+                maxlength="240"
+                placeholder="What did you verify?" /></label
+            ><label class="confirm"
+              ><input type="checkbox" id="confirm" /> I checked all fields and
+              rows against the original.</label
+            >
+            <div class="row">
+              <button id="download">Export JSON</button>
+              <div class="grow"></div>
+              <button class="primary" id="save" disabled>Record review</button>
+            </div>
+            <small class="note"
+              >Checks use this browser’s history only. Recording never sends
+              payment.</small
+            >
+          </div>
+        </section>
+      </div>
     </div>
   </main>
   <dialog>

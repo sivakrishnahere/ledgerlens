@@ -5,7 +5,7 @@ pdf.GlobalWorkerOptions.workerSrc = worker;
 import { classify } from "./gst.js";
 let engine;
 const indexes = new WeakMap();
-async function recognize(canvas) {
+async function recognize(canvas, enhance) {
   const base = new URL("./ocr/", document.baseURI).href;
   engine ??= createWorker("eng", 1, {
     workerPath: base + "worker.min.js",
@@ -13,7 +13,24 @@ async function recognize(canvas) {
     langPath: base.slice(0, -1),
   });
   try {
-    return (await (await engine).recognize(canvas)).data.text;
+    let input = canvas;
+    if (enhance) {
+      input = document.createElement("canvas");
+      input.width = canvas.width;
+      input.height = canvas.height;
+      const ctx = input.getContext("2d");
+      ctx.filter = "grayscale(1) contrast(1.65)";
+      ctx.drawImage(canvas, 0, 0);
+    }
+    const { data } = await (
+      await engine
+    ).recognize(input, {}, { text: true, blocks: true });
+    const boxes = (data.blocks || []).flatMap((b) =>
+      b.paragraphs.flatMap((p) =>
+        p.lines.map((l) => ({ line: l.text.trim(), ...l.bbox })),
+      ),
+    );
+    return { text: data.text, boxes };
   } catch (e) {
     engine = undefined;
     throw e;
@@ -28,23 +45,35 @@ function lines(items) {
       row = { y, parts: [] };
       rows.push(row);
     }
-    row.parts.push({ x, value: item.str.trim() });
+    row.parts.push({
+      x,
+      width: item.width,
+      height: item.height,
+      value: item.str.trim(),
+    });
   }
   return rows
     .sort((a, b) => b.y - a.y)
-    .map((r) =>
-      r.parts
+    .map((r) => ({
+      line: r.parts
         .sort((a, b) => a.x - b.x)
         .map((p) => p.value)
         .join(" "),
-    )
-    .join("\n");
+      rect: [
+        Math.min(...r.parts.map((p) => p.x)),
+        r.y - 3,
+        Math.max(...r.parts.map((p) => p.x + p.width)),
+        r.y + Math.max(...r.parts.map((p) => p.height)),
+      ],
+    }));
 }
 export async function read(file, force = false, selected = 0) {
   if (file.size > 12 * 1024 * 1024) throw Error("Choose a file under 12 MB.");
   const canvas = document.createElement("canvas"),
     ctx = canvas.getContext("2d");
-  let pages = [],
+  let boxes = [],
+    pdfBoxes = [],
+    pages = [],
     pageNumber = 1;
   let text = "",
     ocr = false;
@@ -61,9 +90,11 @@ export async function read(file, force = false, selected = 0) {
         pages = [];
         for (let n = 1; n <= doc.numPages; n++) {
           const page = await doc.getPage(n);
-          const raw = lines((await page.getTextContent()).items);
+          const grouped = lines((await page.getTextContent()).items);
+          const raw = grouped.map((g) => g.line).join("\n");
           pages.push({
             raw,
+            grouped,
             kind: classify(raw),
             total: raw.match(/^Grand Total\s*([₹$]?[\d, .]+)/im)?.[1] || "",
           });
@@ -86,6 +117,16 @@ export async function read(file, force = false, selected = 0) {
       canvas.height = viewport.height;
       await page.render({ canvasContext: ctx, viewport }).promise;
       text = pages[pageNumber - 1].raw;
+      boxes = pdfBoxes = pages[pageNumber - 1].grouped.map((g) => {
+        const [a, b, c, d] = viewport.convertToViewportRectangle(g.rect);
+        return {
+          line: g.line,
+          x0: Math.min(a, c),
+          y0: Math.min(b, d),
+          x1: Math.max(a, c),
+          y1: Math.max(b, d),
+        };
+      });
     } finally {
       await doc.destroy();
     }
@@ -102,8 +143,8 @@ export async function read(file, force = false, selected = 0) {
     image.close();
   }
   if (force || text.trim().length < 35) {
-    text = await recognize(canvas);
+    ({ text, boxes } = await recognize(canvas, force === "enhance"));
     ocr = true;
   }
-  return { canvas, text, ocr, pages, pageNumber };
+  return { canvas, text, ocr, pages, pageNumber, boxes, pdfBoxes };
 }

@@ -28,7 +28,7 @@ function notify(s = "") {
 function zoom(n) {
   scale = Math.min(250, Math.max(50, n));
   $("scale").textContent = scale + "%";
-  result.canvas.style.width = scale + "%";
+  $("sheet").style.width = scale + "%";
 }
 $("minus").onclick = () => zoom(scale - 25);
 $("plus").onclick = () => zoom(scale + 25);
@@ -37,23 +37,6 @@ function show(title, text) {
   document.querySelector("pre").textContent = text;
   document.querySelector("dialog").showModal();
 }
-$("history").onclick = () =>
-  show(
-    "Local review history",
-    records()
-      .map(
-        (r) =>
-          r.date +
-          "   " +
-          r.vendor +
-          "   " +
-          r.number +
-          "   " +
-          (r.currency === "INR" ? "₹" : "$") +
-          r.total,
-      )
-      .join("\n") || "No reviews recorded in this browser.",
-  );
 $("raw").onclick = () =>
   show(
     "Source text",
@@ -65,129 +48,373 @@ $("raw").onclick = () =>
       : result.text || "No readable text",
   );
 $("upload").onclick = () => $("file").click();
-$("file").onchange = (e) => {
-  const f = e.target.files[0];
-  if (f) load(f);
+import "@fontsource-variable/inter/index.css";
+import "@fontsource-variable/manrope/index.css";
+import {
+  createIcons,
+  createElement,
+  LayoutDashboard,
+  ScanLine,
+  History,
+  ShieldCheck,
+  CircleHelp,
+  Upload,
+  Search,
+  Files,
+  Copy,
+  BadgeCheck,
+  CircleAlert,
+  ChevronRight,
+} from "lucide";
+import { assess, sheetRows, exportRows } from "./desk.js";
+createIcons({
+  icons: {
+    LayoutDashboard,
+    ScanLine,
+    History,
+    ShieldCheck,
+    CircleHelp,
+    Upload,
+    Search,
+  },
+});
+let queue = [],
+  current = null,
+  visible = [],
+  demo = true;
+const icons = [Files, BadgeCheck, CircleAlert, Copy];
+const states = ["", "Ready", "Needs review", "Duplicate"];
+const stateOf = (e) => assess(e, queue, records()).state;
+function page(isReview) {
+  $("overview").hidden = isReview;
+  $("workspace").hidden = !isReview;
+  $("home").classList.toggle("active", !isReview);
+  $("reviewTab").classList.toggle("active", isReview);
+  $("heading").textContent = isReview ? "Invoice review" : "Invoice overview";
+  $("subtitle").textContent = isReview
+    ? "Select a field to locate its source on the document."
+    : "Review exceptions, compare source documents and record checks.";
+  if (!isReview) render();
+  window.scrollTo(0, 0);
+}
+function render() {
+  const groups = queue.map(stateOf);
+  const count = (s) => groups.filter((g) => g === s).length;
+  const done = count("Recorded");
+  $("mode").textContent = demo ? "SAMPLE QUEUE" : "CURRENT QUEUE";
+  const pending = queue.length - done;
+  $("headline").textContent = queue.length
+    ? pending
+      ? pending + " document" + (pending === 1 ? "" : "s") + " to review"
+      : "All reviews recorded"
+    : "Start a new review";
+  $("breakdown").textContent = queue.length
+    ? count("Ready") +
+      " ready to check   ·   " +
+      (count("Needs review") + count("Failed")) +
+      " exceptions   ·   " +
+      count("Duplicate") +
+      " possible duplicate" +
+      (count("Duplicate") === 1 ? "" : "s")
+    : "Choose files above or drop them anywhere on the page.";
+  const percent = Math.round((100 * done) / (queue.length || 1));
+  $("progress").style.setProperty("--done", percent + "%");
+  $("percent").textContent = percent + "%";
+  $("metrics").replaceChildren(
+    ...states.map((s, i) => {
+      const el = node("button");
+      el.className = "stat c" + i;
+      const icon = node("span");
+      icon.append(createElement(icons[i]));
+      el.append(
+        icon,
+        node(
+          "small",
+          ["Documents", "Ready to check", "Needs review", "Duplicates"][i],
+        ),
+        node("b", i ? count(s) : queue.length),
+      );
+      el.onclick = () => {
+        $("filter").value = s;
+        filter();
+      };
+      return el;
+    }),
+  );
+  filter();
+  $("reviewTab").disabled = !queue.some((e) => !e.error);
+}
+function filter() {
+  const status = $("filter").value,
+    search = $("search").value.trim().toLowerCase();
+  visible = queue.filter(
+    (e) =>
+      (!status || stateOf(e) === status) &&
+      [e.file.name, e.data?.vendor, e.data?.number]
+        .join(" ")
+        .toLowerCase()
+        .includes(search),
+  );
+  $("count").textContent = visible.length + " of " + queue.length;
+  $("export").disabled = !visible.length;
+  $("entries").replaceChildren();
+  for (const e of visible) {
+    const row = node("tr"),
+      d = e.data || {},
+      v = d.vendor || e.file.name;
+    const cell = node("td"),
+      wrap = node("div"),
+      icon = node(
+        "span",
+        v
+          .split(/\s+/)
+          .slice(0, 2)
+          .map((x) => x[0])
+          .join("")
+          .toUpperCase(),
+      ),
+      meta = node("div");
+    wrap.className = "row";
+    icon.className = "monogram c" + (queue.indexOf(e) % 5);
+    meta.append(
+      node("b", v),
+      node(
+        "small",
+        e.error ||
+          (e.sample ? "Sample · " : "") +
+            e.file.name +
+            (e.result?.pages.length > 1 ? " · p. " + e.result.pageNumber : ""),
+      ),
+    );
+    wrap.append(icon, meta);
+    cell.append(wrap);
+    const amount =
+      d.total &&
+      Number.isFinite(+d.total) &&
+      ["USD", "INR"].includes(d.currency)
+        ? new Intl.NumberFormat("en-US", {
+            style: "currency",
+            currency: d.currency,
+          }).format(+d.total)
+        : d.total || "—";
+    const pill = node("span", stateOf(e));
+    pill.className = "pill " + stateOf(e).split(" ")[0];
+    const state = node("td");
+    state.append(pill);
+    const go = node("button");
+    go.setAttribute("aria-label", "Open " + v);
+    go.append(createElement(ChevronRight));
+    const last = node("td");
+    last.append(go);
+    row.append(
+      cell,
+      node("td", d.number || "—"),
+      node("td", d.issued || "—"),
+      node("td", amount),
+      state,
+      last,
+    );
+    row.tabIndex = 0;
+    row.onkeydown = (ev) => {
+      if (ev.key === "Enter" && ev.target === row) row.click();
+    };
+    row.onclick = () =>
+      e.error ? show("Unable to read " + e.file.name, e.error) : openEntry(e);
+    $("entries").append(row);
+  }
+  if (!visible.length) {
+    const row = node("tr"),
+      cell = node(
+        "td",
+        queue.length
+          ? "No documents match these filters."
+          : "Upload invoices to populate this queue.",
+      );
+    cell.colSpan = 6;
+    row.append(cell);
+    $("entries").append(row);
+  }
+}
+$("filter").onchange = $("search").oninput = filter;
+$("export").onchange = async (e) => {
+  const f = e.target.value;
   e.target.value = "";
+  if (f)
+    try {
+      await exportRows(sheetRows(visible, queue, records()), f);
+    } catch (err) {
+      notify(err.message);
+    }
+};
+$("help").onclick = () =>
+  show(
+    "Using LedgerLens",
+    "Choose up to 12 documents. Files stay in this tab and are lost on reload. Your first upload replaces the sample queue. Open a row to inspect it. For PDF bundles the queue represents one selected page per file. Check all pages separately.\n\nReady means automated checks passed. Compare all fields with the original. Duplicate holds use earlier queue entries and local reviews only. No payments are made.\n\nSelect a field to highlight the corresponding line when available. Run OCR to compare readings or Enhance scan to retry in high contrast. The original image stays untouched.\n\nExports use the current queue filters. Recorded review details and correction logs remain in this browser until site data is cleared. Use synthetic documents for demonstrations.",
+  );
+$("home").onclick = $("back").onclick = () => page(false);
+$("reviewTab").onclick = () =>
+  openEntry(current || queue.find((e) => !e.error));
+$("choose").onchange = () => openEntry(queue[+$("choose").value]);
+$("clear").onclick = () => {
+  if (
+    !queue.length ||
+    window.confirm(
+      "Remove the queue and unsaved edits? Recorded history stays in this browser.",
+    )
+  ) {
+    queue = [];
+    current = data = result = original = file = null;
+    demo = false;
+    $("paper").replaceChildren();
+    render();
+  }
+};
+$("file").onchange = (e) => {
+  const files = [...e.target.files];
+  e.target.value = "";
+  if (files.length) batch(files);
 };
 $("samples").onchange = (e) => {
   const name = e.target.value;
   e.target.value = "";
-  if (name) load(name);
+  if (name) batch([name]);
 };
-$("ocr").onclick = () => load(file, true, result.pageNumber);
-$("pages").onchange = () => {
-  const n = Number($("pages").value);
-  $("pages").value = result.pageNumber;
-  load(file, false, n);
+window.ondragover = (e) => e.preventDefault();
+window.ondrop = (e) => {
+  e.preventDefault();
+  if (e.dataTransfer.files.length && !document.querySelector("main").inert)
+    batch([...e.dataTransfer.files]);
 };
-async function load(input, force = false, selected = 0) {
+function busy(msg) {
+  document.querySelector("main").inert = !!msg;
+  document.querySelector("header").inert = !!msg;
+  $("busy").hidden = !msg;
+  $("busy").textContent = msg || "";
+}
+async function batch(inputs, initial = false) {
+  notify();
+  const replace = demo && typeof inputs[0] !== "string";
+  if (inputs.length + (replace ? 0 : queue.length) > 12)
+    return notify(
+      "Up to 12 files per queue. Export or clear the current queue first.",
+    );
   if (
-    data &&
-    !recorded &&
-    JSON.stringify(data) !== JSON.stringify(original.data) &&
-    !window.confirm("Discard unsaved edits?")
+    replace &&
+    queue.some((e) => !e.recorded && e.audit.length) &&
+    !confirm("Replace the sample queue and unsaved edits?")
   )
     return;
-  document.querySelector("main").inert = true;
-  $("pager").hidden = true;
-  $("review").hidden = true;
-  $("paper").textContent = force ? "Running OCR…" : "Reading document…";
-  $("filename").textContent = "Source document";
-  notify();
+  if (replace) {
+    queue = [];
+    demo = false;
+    current = data = result = original = file = null;
+    $("paper").replaceChildren();
+  }
+  let first;
   try {
-    const sample = typeof input === "string";
-    file = sample
-      ? new File([await (await fetch("./" + input)).blob()], input)
-      : input;
-    result = await read(file, force, selected);
-    $("pages").replaceChildren(
-      ...result.pages.map(
-        (p, i) =>
-          new Option(
-            i +
-              1 +
-              " / " +
-              result.pages.length +
-              " · " +
-              p.kind +
-              " " +
-              p.total,
-            i + 1,
-          ),
-      ),
-    );
-    $("pages").value = result.pageNumber;
-    $("pager").hidden = result.pages.length < 2;
-    $("paper").scrollTop = 0;
-    original = extract(result.text);
-    const embedded = result.pages[result.pageNumber - 1]?.raw;
-    if (force && embedded?.trim().length >= 35) {
-      const pdf = extract(embedded);
-      if (
-        check(pdf.data).length === 0 ||
-        check(pdf.data).length < check(original.data).length
-      ) {
-        const different =
-          JSON.stringify(pdf.data) !== JSON.stringify(original.data);
-        result.comparison = result.text || "No readable text";
-        result.text = embedded;
-        result.ocr = false;
-        original = pdf;
-        original.warnings.push(
-          different
-            ? "OCR differs from PDF text. Kept PDF fields. Compare both in View text."
-            : "OCR matched the PDF fields. Verify against the original.",
-        );
+    for (const [i, input] of inputs.entries()) {
+      const sample = typeof input === "string";
+      const name = sample ? input : input.name;
+      busy("Reading " + (i + 1) + " of " + inputs.length + " · " + name);
+      try {
+        const f = sample
+          ? new File([await (await fetch("./" + input)).blob()], input)
+          : input;
+        const e = await inspect(f, false, 0, sample);
+        queue.push(e);
+        first ??= e;
+      } catch (err) {
+        queue.push({
+          file: { name },
+          error: err.message || "Unreadable file",
+          audit: [],
+        });
       }
     }
-    const kind =
-      result.pages[result.pageNumber - 1]?.kind || classify(result.text);
-    if (/note/i.test(kind) || /note/i.test(classify(result.text)))
-      original.block = "Supporting note only. Do not record as an invoice.";
-    if (result.pages.length > 1)
-      original.warnings.push(
-        "Page " +
-          result.pageNumber +
-          " only. Check related pages before recording.",
-      );
-    if (
-      original.data.number &&
-      result.pages.some(
-        (p) =>
-          /credit note/i.test(p.kind) && p.raw.includes(original.data.number),
-      )
-    )
-      original.block = "Related credit note found. Reconcile before recording.";
-
-    original.referenceOnly =
-      /note/i.test(kind) ||
-      /note/i.test(classify(result.text)) ||
-      /^\s*[2-9]\d* of \d+\s*$/im.test(result.text);
-    $("review").classList.toggle("reference", original.referenceOnly);
-    $("paper").replaceChildren(result.canvas);
-    zoom(100);
-    $("filename").textContent = (sample ? "Sample  /  " : "") + file.name;
-    $("method").textContent = result.ocr
-      ? "Tesseract · English OCR"
-      : result.comparison
-        ? "PDF text · OCR checked"
-        : "PDF text layer";
-    $("review").hidden = false;
-    reset();
-  } catch (e) {
-    data = null;
-    result = null;
-    $("paper").textContent = "Choose another invoice to continue.";
-    notify(e.message || "Unable to read file");
+    $("filter").value = $("search").value = "";
+    if (!initial && inputs.length === 1 && first) openEntry(first);
+    else page(false);
   } finally {
-    document.querySelector("main").inert = false;
-    for (const id of ["plus", "minus", "raw", "ocr"]) $(id).disabled = !result;
+    busy("");
   }
 }
-function reset() {
-  data = structuredClone(original.data);
-  recorded = false;
+async function inspect(file, force, selected, sample) {
+  const result = await read(file, force, selected);
+  let original;
+
+  original = extract(result.text);
+  const embedded = result.pages[result.pageNumber - 1]?.raw;
+  if (force && embedded?.trim().length >= 35) {
+    const pdf = extract(embedded);
+    if (
+      check(pdf.data).length === 0 ||
+      check(pdf.data).length < check(original.data).length
+    ) {
+      const different =
+        JSON.stringify(pdf.data) !== JSON.stringify(original.data);
+      result.comparison = result.text || "No readable text";
+      result.text = embedded;
+      result.boxes = result.pdfBoxes;
+      result.ocr = false;
+      original = pdf;
+      original.warnings.push(
+        different
+          ? "OCR differs from PDF text. Kept PDF fields. Compare both in View text."
+          : "OCR matched the PDF fields. Verify against the original.",
+      );
+    }
+  }
+  const kind =
+    result.pages[result.pageNumber - 1]?.kind || classify(result.text);
+  if (/note/i.test(kind) || /note/i.test(classify(result.text)))
+    original.block = "Supporting note only. Do not record as an invoice.";
+  if (result.pages.length > 1)
+    original.warnings.push(
+      "Page " +
+        result.pageNumber +
+        " only. Check related pages before recording.",
+    );
+  if (
+    original.data.number &&
+    result.pages.some(
+      (p) =>
+        /credit note/i.test(p.kind) && p.raw.includes(original.data.number),
+    )
+  )
+    original.block = "Related credit note found. Reconcile before recording.";
+
+  original.referenceOnly =
+    /note/i.test(kind) ||
+    /note/i.test(classify(result.text)) ||
+    /^\s*[2-9]\d* of \d+\s*$/im.test(result.text);
+  const data = structuredClone(original.data);
+  data.items.forEach((r, i) => itemSources.set(r, original.sources.items[i]));
+  const digest = crypto.subtle
+    ? await crypto.subtle.digest("SHA-256", await file.arrayBuffer())
+    : null;
+  const fingerprint = digest
+    ? Array.from(new Uint8Array(digest), (v) =>
+        v.toString(16).padStart(2, "0"),
+      ).join("") +
+      ":" +
+      result.pageNumber
+    : "";
+  const ids = [...result.text.matchAll(/^GSTIN\s*[:-]?\s*([A-Z0-9]{15})\b/gim)];
+  const gstin = ids.length === 1 ? ids[0][1].toUpperCase() : "";
+  return {
+    file,
+    result,
+    original,
+    data,
+    fingerprint,
+    gstin,
+    recorded: false,
+    sample,
+    audit: [],
+    reason: "",
+  };
+}
+function formFields() {
   $("source").textContent = "Select a field to see its source line.";
   $("fields").replaceChildren();
   $("amounts").replaceChildren();
@@ -199,24 +426,29 @@ function reset() {
     const el = input(data[k], original.sources[k], (v) => (data[k] = v));
     if (data.gst && k === "due") el.placeholder = "Not shown";
     el.id = "f-" + k;
-    label.append(el);
+    label.append(node("span"), el);
     $(["subtotal", "tax", "total"].includes(k) ? "amounts" : "fields").append(
       label,
     );
   }
-  data.items.forEach((row, i) =>
-    itemSources.set(row, original.sources.items[i]),
-  );
+
   drawItems();
 }
-$("reset").onclick = reset;
+
 function input(value, source, set) {
   const el = node("input");
   el.value = value;
   el.placeholder = "Missing";
-  el.onfocus = () =>
-    ($("source").textContent =
-      "Source · " + (source || "No matching line. Check the document."));
+  let last = value;
+  el.onchange = () => {
+    logChange(el.id || el.getAttribute("aria-label"), last, el.value.trim());
+    last = el.value.trim();
+  };
+  el.onfocus = () => {
+    highlight(source);
+    $("source").textContent =
+      "Source · " + (source || "No matching line. Check the document.");
+  };
   el.oninput = () => {
     set(el.value.trim());
     changed();
@@ -241,6 +473,7 @@ function drawItems() {
     const del = node("button", "×");
     del.setAttribute("aria-label", "Remove line " + (i + 1));
     del.onclick = () => {
+      logChange("Remove line " + (i + 1), row.join(" | "), "");
       data.items.splice(i, 1);
       drawItems();
     };
@@ -251,11 +484,11 @@ function drawItems() {
 }
 const itemSources = new WeakMap();
 $("add").onclick = () => {
+  logChange("Add line", "", String(data.items.length + 1));
   data.items.push(["", "", "", ""]);
   drawItems();
 };
 function changed() {
-  recorded = false;
   $("confirm").checked = false;
   validate();
 }
@@ -267,8 +500,8 @@ function validate() {
     $("save").disabled = true;
     return [["document", "Reference only"]];
   }
-  const issues = check(data, records());
-  if (original.block) issues.unshift(["document", original.block]);
+  const { issues } = assess(current, queue, records());
+  indicators(issues);
   const warnings = [...original.warnings];
   if (result.ocr) warnings.push("OCR used. Verify every digit and row.");
   for (const k of [...Object.keys(labels), "items"])
@@ -311,12 +544,19 @@ function validate() {
 $("confirm").onchange = validate;
 window.addEventListener("storage", () => {
   if (data) validate();
+  if (!$("overview").hidden) render();
 });
 $("save").onclick = () => {
   if (validate().length || !$("confirm").checked || recorded) return;
   const list = records();
   list.unshift({
     key: key(data),
+    fingerprint: current.fingerprint,
+    gstin: current.gstin,
+    issued: data.issued,
+    time: new Date().toISOString(),
+    audit: current.audit,
+    reason: current.reason,
     date: new Date().toISOString().slice(0, 10),
     vendor: data.vendor,
     number: data.number,
@@ -325,8 +565,8 @@ $("save").onclick = () => {
   });
   try {
     localStorage.setItem("ledgerlens-v1", JSON.stringify(list));
-    recorded = true;
-    validate();
+    current.recorded = true;
+    openEntry(current);
   } catch {
     notify("Browser storage unavailable. Review was not saved.");
   }
@@ -338,6 +578,8 @@ $("download").onclick = () => {
     verified: $("confirm").checked,
     method: $("method").textContent,
     page: result.pageNumber,
+    audit: current.audit,
+    reason: current.reason,
     invoice: data,
     original: original.data,
     issues: recorded ? [] : issues,
@@ -352,4 +594,217 @@ $("download").onclick = () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
-load("1.pdf");
+function openEntry(e) {
+  if (!e || e.error) return;
+  current = e;
+  ({ file, result, original, data, recorded } = e);
+  $("choose").replaceChildren(
+    ...queue.map((q, i) => {
+      const opt = new Option(i + 1 + " · " + q.file.name, i);
+      opt.disabled = !!q.error;
+      return opt;
+    }),
+  );
+  $("choose").value = queue.indexOf(e);
+  $("pages").replaceChildren(
+    ...result.pages.map(
+      (p, i) =>
+        new Option(
+          i + 1 + " / " + result.pages.length + " · " + p.kind + " " + p.total,
+          i + 1,
+        ),
+    ),
+  );
+  $("pages").value = result.pageNumber;
+  $("pager").hidden = result.pages.length < 2;
+  $("review").classList.toggle("reference", !!original.referenceOnly);
+  const sheet = node("div");
+  sheet.id = "sheet";
+  const mark = node("div");
+  mark.id = "highlight";
+  mark.hidden = true;
+  sheet.append(result.canvas, mark);
+  $("paper").replaceChildren(sheet);
+  $("paper").scrollTop = 0;
+  zoom(100);
+  $("filename").textContent = (e.sample ? "Sample / " : "") + file.name;
+  $("method").textContent = result.ocr
+    ? e.enhanced
+      ? "Enhanced OCR"
+      : "Tesseract · English OCR"
+    : result.comparison
+      ? "PDF text · OCR checked"
+      : "PDF text layer";
+  $("reason").value = e.reason;
+  $("reviewTab").disabled = false;
+  page(true);
+  formFields();
+  $("confirm").checked = recorded;
+  $("reset").disabled = recorded;
+  $("ocr").disabled = $("enhance").disabled = recorded;
+  document
+    .querySelectorAll("#review input,#items button,#add")
+    .forEach((el) => (el.disabled = recorded));
+}
+async function retry(force, n) {
+  $("pages").value = result.pageNumber;
+  if (
+    !recorded &&
+    JSON.stringify(data) !== JSON.stringify(original.data) &&
+    !confirm("Replace unsaved edits on this page?")
+  )
+    return;
+  busy(force ? "Comparing OCR readings…" : "Reading page…");
+  try {
+    const e = await inspect(file, force, n, current.sample);
+    e.enhanced = force === "enhance";
+    if (force) {
+      e.audit = current.audit.slice();
+      e.audit.push({
+        at: new Date().toISOString(),
+        field: "Extraction",
+        before: $("method").textContent,
+        after: e.enhanced ? "Enhanced OCR retry" : "OCR retry",
+      });
+    }
+    queue[queue.indexOf(current)] = e;
+    openEntry(e);
+  } catch (err) {
+    notify(err.message);
+  } finally {
+    busy("");
+  }
+}
+$("ocr").onclick = () => retry(true, result.pageNumber);
+$("enhance").onclick = () => retry("enhance", result.pageNumber);
+$("pages").onchange = () => retry(false, +$("pages").value);
+function highlight(source) {
+  const mark = $("highlight");
+  mark.hidden = true;
+  if (!source) return;
+  const tidy = (x) => x.trim().replace(/\s+/g, " ").toLowerCase();
+  const matches = result.boxes.filter((r) => tidy(r.line) === tidy(source));
+  if (matches.length !== 1) return;
+  const { x0, x1, y0, y1 } = matches[0],
+    { width, height } = result.canvas;
+  Object.assign(mark.style, {
+    left: (x0 / width) * 100 + "%",
+    top: (y0 / height) * 100 + "%",
+    width: ((x1 - x0) / width) * 100 + "%",
+    height: ((y1 - y0) / height) * 100 + "%",
+  });
+  mark.hidden = false;
+  const paper = $("paper");
+  paper.scrollTop = mark.offsetTop - paper.clientHeight / 2;
+  paper.scrollLeft = mark.offsetLeft - paper.clientWidth / 3;
+}
+function logChange(field, before, after) {
+  if (before === after) return;
+  current.audit.push({ at: new Date().toISOString(), field, before, after });
+  $("why").hidden = false;
+}
+$("reason").oninput = () => (current.reason = $("reason").value);
+function auditText(e) {
+  return (
+    e.audit
+      ?.map(
+        (x) =>
+          x.at +
+          " · " +
+          x.field +
+          "\n" +
+          (x.before || "—") +
+          " → " +
+          (x.after || "—"),
+      )
+      .join("\n\n") + (e.reason ? "\nReason: " + e.reason : "") || ""
+  );
+}
+$("audit").onclick = () =>
+  show("Edit history", auditText(current) || "No edits yet.");
+$("history").onclick = () =>
+  show(
+    "Recorded reviews",
+    records()
+      .map((r) =>
+        [
+          r.time || r.date,
+          r.vendor +
+            " · " +
+            r.number +
+            " · " +
+            (r.currency || "USD") +
+            " " +
+            r.total,
+          r.audit ? auditText(r) : "",
+        ].join("\n"),
+      )
+      .join("\n\n") || "No recorded reviews on this device.",
+  );
+$("reset").onclick = () => {
+  logChange(
+    "Reset fields",
+    JSON.stringify(data),
+    JSON.stringify(original.data),
+  );
+  current.data = data = structuredClone(original.data);
+  data.items.forEach((r, i) => itemSources.set(r, original.sources.items[i]));
+  formFields();
+  $("confirm").checked = recorded;
+};
+function indicators(issues) {
+  for (const k of Object.keys(labels)) {
+    const el = $("f-" + k),
+      badge = el.previousElementSibling;
+    const bad = issues.some((x) => x[0] === k);
+    badge.textContent = bad
+      ? "Check"
+      : data[k] !== original.data[k]
+        ? "Edited"
+        : !data[k]
+          ? "Not shown"
+          : result.ocr
+            ? "OCR"
+            : k === "tax" && data.gst
+              ? "Calculated"
+              : original.sources[k]
+                ? "PDF text"
+                : "Inferred";
+    badge.className = "evidence" + (bad ? " flag" : "");
+  }
+  $("why").hidden =
+    !current.audit.length &&
+    JSON.stringify(data) === JSON.stringify(original.data);
+}
+function mesh() {
+  const svg = $("wave");
+  for (let j = 0; j < 37; j++) {
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    let d = "";
+    for (let x = 0; x < 1110; x += 6) {
+      const y =
+        136 +
+        Math.sin(x / 99 + j * 0.068) * 52 +
+        Math.cos(x / 55 - j * 0.041) * 21 +
+        (j - 18) * 2.65;
+      d += (x ? "L" : "M") + x + " " + y.toFixed(2);
+    }
+    path.setAttribute("d", d);
+    path.setAttribute("stroke", "url(#sea)");
+    path.setAttribute("fill", "none");
+    path.setAttribute("opacity", 0.22 + j / 120);
+    svg.append(path);
+  }
+}
+mesh();
+batch(
+  [
+    "1.pdf",
+    "cedar.pdf",
+    "atlas.pdf",
+    "atlas-copy.pdf",
+    "summit.pdf",
+    "orchard.pdf",
+  ],
+  true,
+);
