@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<script type="module" crossorigin src="./assets/index-D5hwLrgp.js"></script>
+<link rel="stylesheet" crossorigin href="./assets/index-BhIaPLfS.css">
+
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <link rel="icon" href="data:," /><title>LedgerLens • Invoice review</title>
+  <header>
+    <div class="wrap row">
+      <strong
+        ><svg width="33" height="33" viewBox="0 0 32 32" aria-hidden="true">
+          <rect width="32" height="32" rx="9" fill="#087462" />
+          <path
+            d="M9 8h14M9 13h9M9 20l5 5 10-11"
+            stroke="white"
+            stroke-width="2.5"
+            fill="none"
+          />
+        </svg>
+        LedgerLens</strong
+      ><span class="sub">Accounts payable</span>
+      <div class="grow"></div>
+      <button id="history">Local history</button>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="row title">
+      <div class="grow">
+        <h1>Invoice review</h1>
+        <small
+          >Single-page PDF, JPG or PNG · Up to 12 MB · Processed on this
+          device</small
+        >
+      </div>
+      <select aria-label="Load a sample" id="samples">
+        <option value="">Try a sample</option>
+        <option value="1.pdf">Office supplies</option>
+        <option value="2.pdf">Incorrect total</option>
+        <option value="3.pdf">Ambiguous date</option>
+        <option value="4.pdf">Missing number</option>
+        <option value="5.pdf">Line mismatch</option>
+        <option value="6.pdf">Reversed dates</option>
+        <option value="scan.png">Photocopied scan</option>
+        <option value="faint.jpg">Low-quality photo</option>
+        <option value="services.pdf">Service provider</option>
+        <option value="scanned.pdf">Image-only PDF</option>
+      </select>
+      <input
+        id="file"
+        type="file"
+        accept=".pdf,.png,.jpg,.jpeg"
+        hidden
+      /><button class="primary" id="upload">↑ &nbsp; Upload invoice</button>
+    </div>
+    <div id="message" role="alert" hidden></div>
+    <div class="grid">
+      <section id="left">
+        <div class="row head">
+          <b id="filename">Source document</b>
+          <div class="grow"></div>
+          <button id="minus" aria-label="Zoom out">−</button
+          ><small id="scale">100%</small
+          ><button id="plus" aria-label="Zoom in">+</button>
+        </div>
+        <div id="paper"></div>
+        <div class="row foot">
+          <small id="method"></small>
+          <div class="grow"></div>
+          <button id="ocr">Run OCR</button><button id="raw">View text</button>
+        </div>
+      </section>
+      <section id="review">
+        <div class="row head">
+          <b>Extracted details</b>
+          <div class="grow"></div>
+          <button id="reset">Reset edits</button>
+        </div>
+        <div class="pad">
+          <div id="status" role="status">Reading invoice…</div>
+          <div id="fields"></div>
+          <div id="source">Select a field to see its source line.</div>
+          <div class="row">
+            <b>Line items</b>
+            <div class="grow"></div>
+            <button id="add">+ Add row</button>
+          </div>
+          <div id="items"></div>
+          <div id="amounts"></div>
+          <label class="confirm"
+            ><input type="checkbox" id="confirm" /> I checked all fields and
+            rows against the original.</label
+          >
+          <div class="row">
+            <button id="download">Export JSON</button>
+            <div class="grow"></div>
+            <button class="primary" id="save" disabled>Record review</button>
+          </div>
+          <small class="note"
+            >Checks use this browser’s history only. Recording never sends
+            payment.</small
+          >
+        </div>
+      </section>
+    </div>
+  </main>
+  <dialog>
+    <form method="dialog"><button>Close</button></form>
+    <h2></h2>
+    <pre></pre>
+  </dialog>
+</html>
