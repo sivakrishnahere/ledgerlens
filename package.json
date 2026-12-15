@@ -15,5 +15,8 @@
     "pdfjs-dist": "5.7.284",
     "tesseract.js": "6.0.1",
     "vite": "7.3.8"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.0"
   }
 }

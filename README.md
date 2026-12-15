@@ -1,0 +1,60 @@
+# The Invoice That Almost Got Paid: Siva Krishna Adimulam
+
+[Open LedgerLens](https://sivakrishnahere.github.io/ledgerlens/) · [Watch the walkthrough](https://sivakrishnahere.github.io/ledgerlens/demo.mp4) · [Verification log](VERIFICATION.md) · [Questions & Assumptions](QUESTIONS.md)
+
+## The problem, in my words
+
+A scan and a PDF can describe the same bill. Retyping both perfectly could still lead to a second payment. A clerk needs a way to check what the document says, whether the numbers agree, and whether someone has seen this invoice before.
+
+**Try the duplicate in one minute.** In a fresh browser profile, compare the opening sample with its fields, tick the confirmation box and record the review. Choose **Photocopied scan**. The file is different, but the vendor and reference match. The tool holds it even though the rows add up.
+
+## Questions I asked (and the answers), and questions I'd still ask
+
+The brief confirms that staff receive PDFs and scans, retype invoices, and have paid one twice. It gives no cause or ledger access. I would first ask accounts payable to walk through the two records side by side. [Discovery questions and provisional answers](QUESTIONS.md) cover accounting rules, exceptions and retention. There was no direct customer interview.
+
+## Assumptions I made
+
+- Single printed English page, up to 12 MB, USD, whole quantities, amounts with at most two decimal places. Use YYYY-MM-DD for confirmed dates. Both dates and explicit tax are required.
+- The demo is for synthetic documents. Local history stores vendor, invoice number, normalized key, total and UTC review date until site data is cleared. It includes recorded samples. Documents stay in the browser. Downloaded JSON includes source evidence and should be handled accordingly.
+- Recording means a clerk checked transcription. It neither approves nor initiates a payment. A real approval requires the council's own controls.
+
+## What I built and how to run it
+
+Use a current Chrome browser. For local development use Node 22.12+ with npm. Tested with Node 26 on Windows.
+
+~~~sh
+npm ci
+npm test
+npm run dev
+~~~
+
+Open the URL Vite prints. For a static build run `npm run build` and serve `dist/` over HTTP. The public version is a static build on the gh-pages branch. The repository also includes the demo MP4.
+
+### How it works
+
+1. [read.js](read.js) renders PDFs using PDF.js and groups text by position. Images and PDFs with fewer than 35 text characters use Tesseract's English LSTM OCR locally. **Run OCR** retries a misleading PDF text layer. The model and worker are served with the site. No API key or remote inference.
+2. [logic.js](logic.js) uses labelled lines and a description / quantity / unit price / amount pattern. This makes the result inspectable. Click a field for its source line. Compare against the original, especially for OCR. Never treat a missing value as a successful read.
+3. Checks compare quantity × unit price, row sum, subtotal + tax, dates and normalized supplier/reference. Arithmetic uses integer cents. A wrong printed total deserves a supplier query even if extraction was perfect.
+4. [app.js](app.js) allows corrections and row edits. Changes clear confirmation. Hard failures block recording. OCR and other warnings require human verification. JSON exports retain the original and current values, issues and status. Drafts and holds are not payment instructions.
+
+### Known limits
+
+A layout with multiple fields on one line, wrapped descriptions, hidden PDF text, discounts, handwriting or different languages can defeat the parser. A plausible wrong ID can pass. Source lines are evidence, not proof of completeness. A clerk can edit values incorrectly. There is no calibrated confidence score.
+
+The duplicate key removes punctuation and case outside ASCII letters and numbers. It can merge distinct references and miss aliases, OCR substitutions or reused numbers. History is per origin and browser profile. Clearing storage, changing devices or concurrent saves can defeat the check. There is no identity management, immutable audit log or production security review.
+
+## How I checked it works
+
+[Verification log](VERIFICATION.md) lists inputs, observations and failures. Run `npm test` for logic tests. With Chrome installed and the dev server running, run `node verify.mjs http://localhost:5173/` in another terminal, substituting the displayed URL. It uses an isolated browser profile.
+
+## How I used AI tools
+
+OpenAI Codex implemented the prototype, generated synthetic invoices, wrote and ran the checks, and prepared documentation and a captioned browser walkthrough. The task conversation is supplied separately. Tesseract is the runtime AI component. Field mapping and checks are deterministic. The examples were generated alongside the parser, so success on them cannot establish real supplier accuracy.
+
+## What I'd do next with more time
+
+Start with redacted supplier invoices and the original duplicate. Measure missed and incorrect holds. Connect vendor IDs to pending and paid entries, make duplicate prevention atomic in the payment system and log corrections with reviewer identity. Then use the observed errors to decide whether additional layout models are justified.
+
+## Demo: [3-minute captioned walkthrough](https://sivakrishnahere.github.io/ledgerlens/demo.mp4)
+
+[Download from the repository](demo.mp4). The walkthrough uses timed captures of the running app, including the failure case. No audio.

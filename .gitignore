@@ -3,3 +3,4 @@ dist/
 public/ocr/
 *.log
 .env*
+public/demo.mp4
