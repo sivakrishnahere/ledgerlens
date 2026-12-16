@@ -6,7 +6,9 @@
     "test": "node --test",
     "dev": "node prepare.mjs && vite",
     "build": "node prepare.mjs && vite build --base=./",
-    "gemini": "node gemini.mjs"
+    "gemini": "node gemini.mjs",
+    "worker:deploy": "wrangler deploy",
+    "worker:check": "wrangler deploy --dry-run"
   },
   "keywords": [],
   "author": "",
@@ -22,6 +24,9 @@
     "write-excel-file": "2.3.10"
   },
   "devDependencies": {
-    "playwright-core": "1.66.0"
+    "esbuild": "^0.28.2",
+    "miniflare": "^5.20261208.1",
+    "playwright-core": "1.66.0",
+    "wrangler": "^4.173.1"
   }
 }

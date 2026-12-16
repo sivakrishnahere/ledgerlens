@@ -1,3 +1,4 @@
+import { workerOrigin } from "./worker-url.js";
 import {
   teachDocument,
   matchDocument,
@@ -509,7 +510,10 @@ $("train").onclick = async () => {
       storageKey,
       JSON.stringify([...list.filter((t) => t.id !== template.id), template]),
     );
-    if (cloudEnabled && $("reader").value === "ai") $("reader").value = "auto";
+    if (cloudEnabled && $("reader").value === "ai") {
+      $("reader").value = "auto";
+      showMode();
+    }
     refreshLayouts();
     $("trainingHint").textContent =
       "Layout saved for " +
@@ -708,6 +712,7 @@ async function readUpload(file, sample, ask) {
     const matches = await tryLayouts(file, sample, templates);
     if (matches) return matches;
   }
+  if (ask && $("reader").value !== "local") await workerReady;
   if (
     !ask ||
     !cloudEnabled ||
@@ -718,7 +723,8 @@ async function readUpload(file, sample, ask) {
   const count = await pdfCount(file);
   if (
     !window.confirm(
-      "Send the entire PDF " +
+      (hosted ? "Via Cloudflare. " : "") +
+        "Send the entire PDF " +
         file.name +
         " (" +
         count +
@@ -729,7 +735,7 @@ async function readUpload(file, sample, ask) {
   busy("Reading all " + count + " pages with Gemini…");
   let bundle;
   try {
-    const response = await fetch("/api/gemini", {
+    const response = await sendInvoice({
       method: "POST",
       headers: {
         "Content-Type": "application/pdf",
@@ -1447,13 +1453,94 @@ document.addEventListener("selectionchange", () => {
 });
 
 // The local server marks its own HTML. Static hosting never asks for a key.
-const cloudEnabled = document.documentElement.dataset.localGemini === "true";
+const loopback = document.documentElement.dataset.localGemini === "true";
+const hosted =
+  location.origin === "https://sivakrishnahere.github.io" && !!workerOrigin;
+const apiURL = (hosted ? workerOrigin : "") + "/api/gemini";
+let cloudEnabled = loopback;
+let checking = hosted,
+  remaining;
+function showMode() {
+  const mode = $("reader").value;
+  const active = cloudEnabled && mode !== "local";
+  $("modeNote").dataset.mode = mode;
+  $("gemini").hidden = !active;
+  document.querySelector(".local").textContent = active
+    ? "Gemini · ask first"
+    : "Local processing";
+  const label =
+    mode === "local"
+      ? "Local only · Saved layouts and OCR run in this browser. No uploads to Gemini."
+      : mode === "auto"
+        ? "Smart mode · Try saved layouts first. "
+        : "Gemini AI · Read the entire invoice after confirmation. ";
+  const status = checking
+    ? "Checking Gemini availability…"
+    : cloudEnabled
+      ? hosted
+        ? "Cloudflare forwards approved files to Gemini. Limit 3 requests per IP and 20 sitewide per UTC day, 10 seconds apart, 4 MiB per file." +
+          (remaining === undefined
+            ? ""
+            : " Up to " + remaining + " requests left today.")
+        : "Gemini is available through your local server."
+      : "Gemini is unavailable. Files will be read locally.";
+  $("modeNote").textContent =
+    label +
+    (mode === "local"
+      ? ""
+      : (mode === "auto" && cloudEnabled
+          ? "Ask before sending unmatched files to Gemini. "
+          : "") + status);
+}
+async function checkWorker() {
+  if (!hosted) return;
+  try {
+    const response = await fetch(apiURL, {
+      cache: "no-store",
+      credentials: "omit",
+      redirect: "error",
+      signal: AbortSignal.timeout(6000),
+    });
+    cloudEnabled = response.ok && (await response.json()).enabled === true;
+  } catch {
+    cloudEnabled = false;
+  } finally {
+    checking = false;
+    showMode();
+  }
+}
+$("reader").onchange = () => {
+  showMode();
+  if (!cloudEnabled && $("reader").value !== "local") checkWorker();
+};
+showMode();
+const workerReady = checkWorker();
+async function sendInvoice(options) {
+  if (!cloudEnabled || $("reader").value === "local")
+    throw Error("Local processing selected.");
+  if (hosted && options.body.size > 4194304)
+    throw Error("Public Gemini uploads are limited to 4 MiB.");
+  const response = await fetch(apiURL, {
+    ...options,
+    credentials: "omit",
+    redirect: "error",
+    signal: AbortSignal.timeout(125000),
+  });
+  if (hosted) {
+    const payload = await response.clone().json();
+    if (Number.isInteger(payload.remaining)) {
+      remaining = payload.remaining;
+      showMode();
+    }
+  }
+  return response;
+}
 async function requestReading(result) {
   const image = await new Promise((resolve) =>
     result.canvas.toBlob(resolve, "image/jpeg", 0.94),
   );
   if (!image) throw Error("Could not render page.");
-  const response = await fetch("/api/gemini", {
+  const response = await sendInvoice({
     method: "POST",
     headers: { "Content-Type": "image/jpeg", "X-LedgerLens": "review-page" },
     body: image,
@@ -1464,7 +1551,8 @@ async function requestReading(result) {
 }
 function consent(file, result) {
   return window.confirm(
-    "Send " +
+    (hosted ? "Via Cloudflare. " : "") +
+      "Send " +
       file.name +
       " · page " +
       result.pageNumber +
@@ -1547,16 +1635,20 @@ $("compareAI").onclick = () => {
 };
 
 const geminiButton = $("gemini");
-if (document.documentElement.dataset.localGemini === "true") {
-  $("reader").hidden = false;
-  geminiButton.hidden = false;
-  document.querySelector(".local").textContent = "Gemini available · ask first";
+{
   geminiButton.onclick = async () => {
-    if (recorded || original.referenceOnly) return;
+    if (
+      recorded ||
+      original.referenceOnly ||
+      !cloudEnabled ||
+      $("reader").value === "local"
+    )
+      return;
     const page = result.pageNumber;
     if (
       !window.confirm(
-        "Send an image of page " +
+        (hosted ? "Via Cloudflare. " : "") +
+          "Send an image of page " +
           page +
           " to Google Gemini? It includes every visible detail. Use a synthetic or fully redacted page only. Google may use free-tier inputs to improve services. API charges may apply. Cancel to stay local.",
       )

@@ -1,6 +1,6 @@
 # LedgerLens verification log
 
-The current build passed 79 automated tests on Windows with Node and Chrome browser checks. The dated examples below document how the prototype evolved.
+The current build passed 82 automated tests on Windows with Node and Chrome browser checks. The dated examples below document how the prototype evolved.
 
 ## One-page training and longer PDFs
 
@@ -88,3 +88,9 @@ Separately tested local grouping, saving, reloading and replay on three private 
 ### Variable page counts
 
 Chrome grouped and taught a three-page synthetic invoice, reloaded and read a five-page invoice with a fresh ID, five rows and a total of 52.00. No Gemini prompt appeared and the simulated provider call count stayed unchanged. Unit tests also cover shorter and longer groups through 40 pages, bad page numbering, conflicting IDs, incorrect totals and a shifted fee invoice with its credit note. No live Gemini request is needed for these checks.
+
+### Hosted gateway and three modes
+
+The [Worker tests](worker.test.js) use a simulated provider and in-memory transaction stub. Checked the per-IP cap, shared daily maximum, spacing, UTC reset, denied origins, invalid files, missing secret and quota failure. A successful synthetic PDF request left two slots. An immediate second attempt returned HTTP 429 before reaching the provider. The local launcher integration test also passed with the shared Gemini request module. Live provider accuracy has not been measured.
+
+The first emulator run exposed a Windows storage issue and an unsupported redirect option. The concurrency test uses an ephemeral Durable Object in Miniflare. The Worker now uses manual redirect handling and rejects non-success responses. In a simultaneous three-request test one synthetic request reached the mock provider and two received HTTP 429. Cloudflare production configuration uses persistent SQLite storage.

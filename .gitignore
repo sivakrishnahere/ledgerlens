@@ -4,3 +4,7 @@ public/ocr/
 *.log
 .env*
 public/demo.mp4
+
+.wrangler/
+.dev.vars*
+*.secret

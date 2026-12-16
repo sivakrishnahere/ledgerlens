@@ -1,6 +1,6 @@
 # The Invoice That Almost Got Paid: Siva Krishna Adimulam
 
-[Open LedgerLens](https://sivakrishnahere.github.io/ledgerlens/?v=6) · [Watch the walkthrough](https://sivakrishnahere.github.io/ledgerlens/demo.mp4) · [Verification log](VERIFICATION.md) · [Questions & Assumptions](QUESTIONS.md)
+[Open LedgerLens](https://sivakrishnahere.github.io/ledgerlens/?v=7) · [Watch the walkthrough](https://sivakrishnahere.github.io/ledgerlens/demo.mp4) · [Verification log](VERIFICATION.md) · [Questions & Assumptions](QUESTIONS.md)
 
 ## The problem, in my words
 
@@ -19,14 +19,14 @@ The brief confirms that staff receive PDFs and scans, retype invoices, and have 
 - Printed English PDFs up to 40 pages or a single image, up to 12 MB, whole quantities, amounts with at most two decimal places. Use YYYY-MM-DD for confirmed dates. Both dates and explicit tax are required for the standard USD layout.
 - **Local PDF bundles** — Choose **Group pages locally** before editing. Assign continuation pages to the same invoice, keep distinct invoices separate and mark supporting notes. Verify all assignments before reading. Switching preview pages after grouping preserves the draft.
 - **Indian marketplace invoices:** supported INR layouts include labelled tax invoices and bills of supply with IGST or split GST. Dates on those layouts are DD-MM-YYYY. The grid uses net taxable values after discounts. Missing due dates prompt verification. Descriptions may omit wrapped text. Receipt, credit and debit note pages are reference-only. A credit note containing the selected invoice ID in the PDF text layer triggers a hold. Scanned references may be missed.
-- The demo is for synthetic documents. Local history stores vendor, invoice number, normalized key, file fingerprint and page, issue date, GSTIN when detected, amount, currency, timestamp and edit log until site data is cleared. It includes recorded samples. Documents stay in the browser on the hosted demo. The optional local Gemini reader requires explicit consent to send a file. Downloaded JSON includes source evidence and should be handled accordingly.
+- The demo is for synthetic documents. Local history stores vendor, invoice number, normalized key, file fingerprint and page, issue date, GSTIN when detected, amount, currency, timestamp and edit log until site data is cleared. It includes recorded samples. Local processing keeps documents in the browser. Gemini asks for approval before sending the file. Use synthetic or permanently redacted data. Downloaded JSON includes source evidence and should be handled accordingly.
 - Recording means a clerk checked transcription. It neither approves nor initiates a payment. A real approval requires the council's own controls.
 
 ## What I built and how to run it
 
 | Mode | How to start | Where files go |
 |---|---|---|
-| Hosted demo | [Open LedgerLens](https://sivakrishnahere.github.io/ledgerlens/?v=6) | Runs in the browser, including saved layouts and OCR |
+| Hosted demo | [Open LedgerLens](https://sivakrishnahere.github.io/ledgerlens/?v=7) | Local checks in the browser. Approved Gemini requests use the configured Cloudflare Worker. |
 | Windows, local only | Build the app and run **Start LedgerLens.cmd**. Press Enter at the key prompt. | Stays on your computer |
 | Optional Gemini | Use the same launcher and enter your key privately | Google receives the whole PDF or page image only after approval |
 
@@ -39,6 +39,29 @@ npm run dev
 ~~~
 
 Open the URL Vite prints. For a static build run `npm run build` and serve `dist/` over HTTP. The public version is a static build on the gh-pages branch. The repository also includes the demo MP4.
+
+### Choose an extraction mode
+
+| Mode | What happens after upload |
+|---|---|
+| **Smart mode** | Tries a saved layout locally first. On a miss, asks before using Gemini when available. |
+| **Gemini AI** | Skips saved templates and asks to read the complete PDF or image. The clerk still checks the draft. |
+| **Local only** | Uses saved templates, PDF text and OCR. No document goes to Gemini. |
+
+On the hosted site, a status request checks service availability without uploading an invoice. If the Worker or secret is unavailable, the app displays a notice and uses local extraction. Declining consent keeps the document local. The original PDF includes hidden text and metadata. Use synthetic or permanently redacted files only.
+
+### Hosted Gemini usage limits
+
+The demo uses `https://ledgerlens-invoices.sivakrishnahere.workers.dev`. The [Worker](worker.mjs) permits **3 attempts per IP address and 20 sitewide per UTC day**, with at least **10 seconds** between attempts from the same IP. The hosted upload limit is **4 MiB** and the app supports up to 40 PDF pages. Each response is capped at 8,192 output tokens. The Windows launcher uses its own key and is separate from the shared demo quota.
+
+The [Durable Object](https://developers.cloudflare.com/durable-objects/get-started/) reserves a slot before calling Google. Provider failures consume a slot. Concurrent requests use the same transactional counter. A missing counter stops the request. A shared office IP shares the same allowance. The app stores daily counts, timestamps and keyed daily IP hashes in the counter. The next day's first reservation replaces that state. Invoice bytes and model output are processed in memory. Cloudflare and Google may process request data under their respective terms. Origin checks control browser access. This is a public demo with no clerk authentication. Quotas limit requests and cannot guarantee a particular bill.
+
+### Deploy the Worker
+
+1. Run `npm ci`, `npm test`, `npm run worker:check` and `npx wrangler login`. Use a Cloudflare account with a workers.dev subdomain.
+2. Review [wrangler.jsonc](wrangler.jsonc). Set SITE_ORIGIN to the exact frontend origin without a path. Run `npm run worker:deploy` to deploy the Worker and create the SQLite-backed counter.
+3. Run `npx wrangler secret put GEMINI_API_KEY` and enter the key at the private prompt, or use [Cloudflare Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/). Never put the key in Git, frontend variables or a public issue.
+4. Set [worker-url.js](worker-url.js) to the deployed HTTPS origin with no trailing slash. If using a different frontend host, update the matching host guard in [app.js](app.js). Run `npm run build` and publish only `dist/` to GitHub Pages. Check the mode banner, decline one request and test a synthetic PDF. The public site never asks visitors for an API key.
 
 ### Review workspace
 
@@ -81,11 +104,11 @@ This classifier runs in the browser. It has no provider key and sends no documen
 
 ### Optional Gemini reader on this computer
 
-The static GitHub Pages demo does not have an API key or a Gemini backend. The optional local Node server binds only to 127.0.0.1:4317. It serves the built application and accepts PDF and JPEG requests from its own origin.
+The browser bundle contains no Gemini key. The optional local Node server binds only to 127.0.0.1:4317. It serves the built application and accepts PDF and JPEG requests from its own origin.
 
 On Windows with Node 22.12 or newer, run npm ci and npm run build from a fresh source checkout. Then double-click **Start LedgerLens.cmd**. The prebuilt Windows package already contains dist and skips both npm steps. Press Enter at the hidden prompt for local use without a key, or enter a key to enable Gemini. Keep the terminal open while using the app. The launcher does not write the key to a file. It passes the key through the local process environment. Close the window to stop the server. Alternatively set GEMINI_API_KEY in a trusted server environment and run npm run gemini. GEMINI_MODEL overrides the default gemini-3.1-flash-lite.
 
-The launcher defaults to **Saved layouts first**. Choose **Gemini · full PDF (ask first)** to bypass template matching. Approve the file prompt to send the original PDF in one request to Google, including all pages, metadata and hidden text. The app checks the page count before sending. Startup examples do not call Google. Cancel or select **Local only** for page-by-page review. Images and manual page requests use JPEG.
+The launcher defaults to **Smart mode**. Choose **Gemini AI** to bypass template matching. Approve the file prompt to send the original PDF in one request to Google, including all pages, metadata and hidden text. The app checks the page count before sending. Startup examples do not call Google. Cancel or select **Local only** for page-by-page review. Images and manual page requests use JPEG.
 
 The form opens after the response. Gemini groups continuation pages, extracts the rows and final totals, and returns separate invoices as separate queue entries. Use the document selector to switch invoices. Review page previews the original without replacing the draft. Reset edits restores that draft. The full-PDF mode disables single-page retries to avoid replacing the combined data. Re-upload to run again.
 
@@ -102,7 +125,7 @@ Run node gemini-check.mjs after building to test the local workflow with a simul
 
 1. Open a complete invoice. Correct the fields and check every line against the source. Tick the confirmation box and select **Teach this layout**. Saving a layout does not record the invoice.
 2. LedgerLens learns an ordered pattern of headings and unique field labels such as “Ticket code”. It tests the rules against the reviewed invoice before saving. The layout library stores the supplier, currency, label rules, heading pattern and an ID in this browser. It does not store a sample PDF or copy old amounts. Recorded review history is separate.
-3. Leave **Saved layouts first** selected. LedgerLens reads fresh values and rows locally, checks the supplier, currency, headings and arithmetic, then presents the draft for human review. A successful match makes zero Gemini requests. The same duplicate checks apply. **Saved layouts** lets you inspect or remove templates. Teaching the same supplier, currency and heading pattern again updates the template.
+3. Leave **Smart mode** selected. LedgerLens reads fresh values and rows locally, checks the supplier, currency, headings and arithmetic, then presents the draft for human review. A successful match makes zero Gemini requests. The same duplicate checks apply. **Saved layouts** lets you inspect or remove templates. Teaching the same supplier, currency and heading pattern again updates the template.
 4. On a miss, the Gemini launcher asks before sending anything. Choose **Local only** to avoid automatic cloud prompts. One complete page can be enough to teach a recurring table. A changed layout may require a new review.
 
 This is rule-based template learning. It does not fine-tune Gemini. Line items must be reproducible by the existing local table reader. A template can miss a valid layout or misread a document that balances. Cost savings depend on the match rate and the provider plan.
@@ -122,13 +145,13 @@ The local reader extracts fresh text across the PDF and tries OCR for pages with
 
 ## How I checked it works
 
-[Verification log](VERIFICATION.md) lists inputs, observations and failures. Run `npm test` for logic tests. With Chrome installed and the dev server running, run `node verify.mjs http://localhost:5173/` in another terminal, substituting the displayed URL. Run `node batch.mjs http://localhost:5173/` for the queue, exports, highlighting, scan enhancement and corrections. Both scripts use isolated browser profiles.
+[Verification log](VERIFICATION.md) lists inputs, observations and failures. Run `npm test` for logic tests. With Chrome installed and the dev server running, run `node verify.mjs http://localhost:5173/` in another terminal, substituting the displayed URL. Run `node batch.mjs http://localhost:5173/` for the queue, exports, highlighting, scan enhancement and corrections. Both scripts use isolated browser profiles. Run `node worker-check.mjs` to exercise three simultaneous requests using Miniflare and a simulated provider.
 
 The browser integration test in `node gemini-check.mjs` uses a simulated Gemini service and requires a fresh build. It tests the local-only and optional Gemini workflows without a real key.
 
 ## How I used AI tools
 
-OpenAI Codex implemented the prototype, generated synthetic invoices, wrote and ran the checks, and prepared documentation and a captioned browser walkthrough. The AI transcript belongs with the submission and is kept separate from public source files. Tesseract runs OCR in the browser. The optional local server can request a draft from Gemini. The browser applies rule-based layout matching, duplicate checks and arithmetic checks. The examples were generated alongside the parser, so success on them cannot establish real supplier accuracy.
+OpenAI Codex implemented the prototype, generated synthetic invoices, wrote and ran the checks, and prepared documentation and a captioned browser walkthrough. The AI transcript belongs with the submission and is kept separate from public source files. Tesseract runs OCR in the browser. The Cloudflare Worker or optional local server can request a draft from Gemini. The browser applies rule-based layout matching, duplicate checks and arithmetic checks. The examples were generated alongside the parser, so success on them cannot establish real supplier accuracy.
 
 ## What I'd do next with more time
 

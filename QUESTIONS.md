@@ -13,7 +13,7 @@ The brief reports a double payment and manual re-entry. No council representativ
 | Is a PO, receiving confirmation, vendor bank verification or second approver required? | None of these are available in the demo. The review only covers transcription and consistency. Keep existing payment controls. |
 | Where may files and review logs be stored? Who can correct or delete records? | Synthetic documents only. Local processing and local browser history for the demo. No hosted document store. Require approved retention, access control and audit rules before any pilot. |
 | Which suppliers repeat layouts, and who may approve a new template? | A clerk checks each draft. Layout rules stay in the current browser. A shared library would need an owner, version history and validation on unseen invoices. |
-| May a clerk send invoices to an external AI service? | Assume no approval for council data. The hosted demo runs locally. The optional Gemini workflow is for synthetic or permanently redacted documents only. |
+| May a clerk send invoices to an external AI service? | Assume no approval for council data. Local only keeps files in the browser. The optional hosted Gemini workflow passes approved synthetic or permanently redacted documents through Cloudflare to Google. |
 | How will we judge a pilot? | Compare field errors, missed duplicates, false holds and median review time with the existing process. Agree on tolerances before rollout. |
 
 ## First proposed pilot
