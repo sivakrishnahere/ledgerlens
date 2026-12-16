@@ -59,8 +59,8 @@ The [Durable Object](https://developers.cloudflare.com/durable-objects/get-start
 ### Deploy the Worker
 
 1. Run `npm ci`, `npm test`, `npm run worker:check` and `npx wrangler login`. Use a Cloudflare account with a workers.dev subdomain.
-2. Review [wrangler.jsonc](wrangler.jsonc). Set SITE_ORIGIN to the exact frontend origin without a path. Run `npm run worker:deploy` to deploy the Worker and create the SQLite-backed counter.
-3. Run `npx wrangler secret put GEMINI_API_KEY` and enter the key at the private prompt, or use [Cloudflare Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/). Never put the key in Git, frontend variables or a public issue.
+2. Review [wrangler.jsonc](wrangler.jsonc). Set SITE_ORIGIN to the exact frontend origin without a path. The configuration declares `GEMINI_API_KEY` as a required secret so future deployments check for it. Only the binding name belongs in Git.
+3. Run `npx wrangler secret put GEMINI_API_KEY` and enter the key at the private prompt, or use [Cloudflare Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/). Choose **Secret**, set **Variable name** to the literal text `GEMINI_API_KEY` and place the key only in **Value**. Run `npm run worker:deploy` to publish the Worker with the SQLite-backed counter. Never put a key in a variable name, Git, frontend variables or a public issue.
 4. Set [worker-url.js](worker-url.js) to the deployed HTTPS origin with no trailing slash. If using a different frontend host, update the matching host guard in [app.js](app.js). Run `npm run build` and publish only `dist/` to GitHub Pages. Check the mode banner, decline one request and test a synthetic PDF. The public site never asks visitors for an API key.
 
 ### Review workspace
