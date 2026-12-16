@@ -118,3 +118,7 @@ The browser test used a synthetic supplier with an unfamiliar Ticket code label.
 A browser test trained from a recorded two-page draft while the second page was visible, then reloaded the app. A changed invoice with a new ID and a different second row produced the new total of 98.00. The simulated Gemini request count did not increase. Re-uploading the original raised the duplicate warning. Another browser test grouped both pages locally, taught the layout and checked a fresh total of 103.00 without a cloud request.
 
 Separately tested local grouping, saving, reloading and replay on three private retail PDFs with two, three and eight pages. The eight invoice totals matched the earlier checks. These files stayed on the device and are not shipped. Replay checks repeatability. Changed synthetic invoices test fresh extraction. Neither test guarantees accuracy on other layouts.
+
+### Variable page counts
+
+Chrome grouped and taught a three-page synthetic invoice, reloaded and read a five-page invoice with a fresh ID, five rows and a total of 52.00. No Gemini prompt appeared and the simulated provider call count stayed unchanged. Unit tests also cover shorter and longer groups through 40 pages, bad page numbering, conflicting IDs, incorrect totals and a shifted fee invoice with its credit note. No live Gemini request is needed for these checks.

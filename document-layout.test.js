@@ -86,3 +86,94 @@ test("separate invoice and supporting note kept apart, related credit holds", ()
   assert.match(hit.groups[0].reading.block, /credit/);
   assert.equal(hit.groups[1].reading.data.total, "21.00");
 });
+
+function varying(count, id = "INV-100") {
+  const net = 60 + 10 * (count - 2);
+  return [
+    first,
+    ...Array(count - 2).fill(
+      "Invoice #: INV-100\nDescription Qty Price Amount\nNotebook 1 $10.00 $10.00",
+    ),
+    last.replace("60.00", net + ".00").replace("63.00", net + 3 + ".00"),
+  ].map(
+    (text, i) =>
+      text.replaceAll("INV-100", id).replace(/\nPage .+$/, "") +
+      "\nPage " +
+      (i + 1) +
+      " of " +
+      count,
+  );
+}
+function learn(count) {
+  const pages = Array.from({ length: count }, (_, i) => i + 1);
+  const texts = varying(count);
+  return teachDocument(
+    texts,
+    { groups: [pages], otherPages: [] },
+    0,
+    combinePages(texts, pages).reading.data,
+  );
+}
+const three = learn(3);
+for (const size of [2, 4, 5, 10, 40])
+  test("three taught pages adapt to " + size, () => {
+    const hit = matchDocument([three], varying(size, "INV-500"));
+    assert.equal(hit.groups[0].pages.length, size);
+    const d = hit.groups[0].reading.data;
+    assert.equal(d.items.length, size);
+    assert.equal(d.number, "INV-500");
+    assert.equal(d.total, 63 + 10 * (size - 2) + ".00");
+  });
+test("shrink a longer layout, prefer explicit size if taught", () => {
+  assert.equal(
+    matchDocument([learn(5)], varying(3)).groups[0].reading.data.total,
+    "73.00",
+  );
+  assert.equal(matchDocument([learn(5), three], varying(5)).groups.length, 1);
+});
+test("reject broken sequence, new invoice, credit, unsupported middle page and wrong final sum", () => {
+  for (const replacement of [
+    "Invoice #: FOREIGN\nDescription Qty Price Amount\nNotebook 1 $10.00 $10.00",
+    "Credit Note",
+    "Invoice #: INV-100\nDescription Qty Price Amount\nUnreadable",
+  ]) {
+    const v = varying(5);
+    v[2] = replacement;
+    assert.equal(matchDocument([three], v), null);
+  }
+  const v = varying(5);
+  v[2] = v[2].replace("3 of 5", "4 of 5");
+  assert.equal(matchDocument([three], v), null);
+  const wrong = varying(5);
+  wrong[4] = wrong[4].replace("93.00", "73.00");
+  assert.equal(matchDocument([three], wrong), null);
+});
+test("keep separate fee and credit pages after inserted rows", () => {
+  const extra = [
+    first.split("Page 1")[0].replace("INV-100", "FEE-1") +
+      "\nSubtotal $20.00\nTax $1.00\nTotal $21.00",
+    "Credit Note\nRelated to FEE-1",
+  ];
+  const a = [...varying(3), ...extra],
+    b = [...varying(5), ...extra];
+  const tpl = teachDocument(
+    a,
+    { groups: [[1, 2, 3], [4]], otherPages: [5] },
+    0,
+    combinePages(a, [1, 2, 3]).reading.data,
+  );
+  const hit = matchDocument([tpl], b);
+  assert.deepEqual(
+    hit.groups.map((g) => g.pages),
+    [[1, 2, 3, 4, 5], [6]],
+  );
+  assert.deepEqual(hit.otherPages, [7]);
+  assert.match(hit.groups[1].reading.block, /credit/);
+});
+
+test("existing three-page templates and two taught lengths can match four pages", () => {
+  const legacy = structuredClone(three);
+  delete legacy.document.flexible;
+  assert.ok(matchDocument([legacy], varying(4)));
+  assert.ok(matchDocument([three, learn(5)], varying(4)));
+});

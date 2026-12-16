@@ -1,4 +1,9 @@
-import { teachDocument, matchDocument, localPlan } from "./document-layout.js";
+import {
+  teachDocument,
+  matchDocument,
+  localPlan,
+  flexibleLayout,
+} from "./document-layout.js";
 import { trainLayout, matchLayout } from "./templates.js";
 import { compareReadings } from "./compare.js";
 import { classify } from "./gst.js";
@@ -383,7 +388,12 @@ function refreshLayouts() {
         t.vendor +
           " · " +
           t.currency +
-          (t.document ? " · " + t.document.signatures.length + " pages" : ""),
+          (t.document
+            ? " · " +
+              t.document.signatures.length +
+              " pages taught" +
+              (flexibleLayout(t.document) ? " · flexible length" : "")
+            : ""),
       ),
       node(
         "small",
@@ -504,7 +514,9 @@ $("train").onclick = async () => {
     $("trainingHint").textContent =
       "Layout saved for " +
       template.vendor +
-      ". Matching uploads will be checked locally.";
+      (flexibleLayout(template.document)
+        ? ". Matching continuation pages can repeat."
+        : ". Matching uploads will be checked locally.");
   } catch (err) {
     $("trainingHint").textContent = err.message;
   } finally {
@@ -516,7 +528,9 @@ async function tryDocument(file, sample, templates) {
   if (
     first.pages.length < 2 ||
     !templates.some(
-      (t) => t.document?.signatures?.length === first.pages.length,
+      (t) =>
+        t.document?.signatures?.length === first.pages.length ||
+        flexibleLayout(t.document),
     )
   )
     return null;

@@ -349,6 +349,71 @@ try {
   assert.equal(await p.inputValue("#f-total"), "103.00");
   assert.match(await p.innerText("#method"), /Saved layout/);
   assert.equal(calls, 6);
+  const flexible = async (count, id) => {
+    const sections = Array.from({ length: count }, (_, i) => [
+      ...(i === 0
+        ? [
+            "Vendor: Field Supply",
+            "Issue date: 2026-11-02",
+            "Due date: 2026-12-02",
+            "Currency: USD",
+          ]
+        : []),
+      "Invoice #: " + id,
+      "Description Qty Price Amount",
+      "Box " + (i + 1) + " 1 $10.00 $10.00",
+      ...(i === count - 1
+        ? [
+            "Subtotal $" + count * 10 + ".00",
+            "Tax $2.00",
+            "Total $" + (count * 10 + 2) + ".00",
+          ]
+        : []),
+      "Page " + (i + 1) + " of " + count,
+    ]);
+    await synthetic.setContent(
+      sections
+        .map(
+          (lines) =>
+            '<section style="break-after:page">' +
+            lines.join("<br>") +
+            "</section>",
+        )
+        .join(""),
+    );
+    await p.setInputFiles("#file", {
+      name: "flex.pdf",
+      mimeType: "application/pdf",
+      buffer: await synthetic.pdf(),
+    });
+    await p.waitForFunction(() => !document.querySelector("main").inert);
+  };
+  await flexible(3, "FIELD-1");
+  await p.click("#groupPages");
+  for (const el of await p.locator("#assignPages select").all())
+    await el.selectOption("1");
+  await p.click("#applyGroup");
+  await p.waitForFunction(() => !document.querySelector("main").inert);
+  await p.check("#confirm");
+  p.once("dialog", (d) => d.accept());
+  await p.click("#train");
+  assert.match(await p.innerText("#trainingHint"), /Layout saved/);
+  await p.reload();
+  await p.waitForSelector("#entries tr");
+  assert.equal(await p.inputValue("#reader"), "auto");
+  const prior = prompts;
+  p.on("dialog", decline);
+  await flexible(5, "FIELD-2");
+  assert.equal(prompts, prior);
+  assert.equal(calls, 6);
+  assert.match(await p.innerText("#status"), /All 5 pages read locally/);
+  assert.equal(await p.inputValue("#f-number"), "FIELD-2");
+  assert.equal(await p.inputValue("#f-total"), "52.00");
+  assert.equal(await p.locator("#items input").count(), 20);
+  assert.equal(await p.isChecked("#confirm"), false);
+  console.log(
+    "Taught 3 pages and read all 5 pages after reload with zero Gemini prompts or calls",
+  );
   console.log("Local-only grouping, teaching and re-use passed");
   console.log(
     "Trained from recorded Gemini review while previewing page 2. Changed two-page invoice read locally with fresh rows and totals. Duplicate held.",
