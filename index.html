@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
-<script type="module" crossorigin src="./assets/index-DKP9iMsM.js"></script>
-<link rel="stylesheet" crossorigin href="./assets/index-DnIFbb5G.css">
+<script type="module" crossorigin src="./assets/index-C2sWtgpe.js"></script>
+<link rel="stylesheet" crossorigin href="./assets/index-Dsmkjt2J.css">
 
   <meta charset="utf-8" /><meta
     name="viewport"
@@ -43,6 +43,12 @@
           >Track exceptions and review invoices before recording.</small
         >
       </div>
+      <button id="layouts">Saved layouts</button>
+      <select id="reader" aria-label="Extraction mode" hidden>
+        <option value="auto">Saved layouts first</option>
+        <option value="ai">Gemini · full PDF (ask first)</option>
+        <option value="local">Local only</option>
+      </select>
       <select aria-label="Load a sample" id="samples">
         <option value="">Try a sample</option>
         <option value="1.pdf">Office supplies</option>
@@ -53,6 +59,7 @@
         <option value="6.pdf">Reversed dates</option>
         <option value="scan.png">Photocopied scan</option>
         <option value="faint.jpg">Low-quality photo</option>
+        <option value="retail.pdf">Retail receipt · tax included</option>
         <option value="marketplace.pdf">Marketplace GST bundle</option>
         <option value="services.pdf">Service provider</option>
         <option value="scanned.pdf">Image-only PDF</option>
@@ -178,6 +185,7 @@
             >
               Enhance scan</button
             ><button id="ocr">Run OCR</button
+            ><button id="groupPages" hidden>Group pages locally</button
             ><button id="raw">View text</button>
           </div>
         </section>
@@ -185,10 +193,12 @@
           <div class="row head">
             <b>Extracted details</b>
             <div class="grow"></div>
-            <button id="reset">Reset edits</button>
+            <button id="gemini" hidden>Ask Gemini</button
+            ><button id="reset">Reset edits</button>
           </div>
           <div class="pad">
             <div id="status" role="status">Reading invoice…</div>
+            <button id="compareAI" hidden>Compare readings</button>
             <div id="fields"></div>
             <button id="map" type="button">Assign from source text</button>
             <div id="source">Select a field to see its source line.</div>
@@ -207,6 +217,10 @@
             ><label class="confirm"
               ><input type="checkbox" id="confirm" /> I checked all fields and
               rows against the original.</label
+            >
+            <button id="train" type="button">Teach this layout</button>
+            <small class="note" id="trainingHint"
+              >Check the invoice first. Matching uploads can skip Gemini.</small
             >
             <div class="row">
               <button id="download">Export JSON</button>
@@ -235,5 +249,35 @@
       ><button id="apply" class="primary">Apply value</button>
     </div>
     <pre></pre>
+  </dialog>
+  <dialog id="suggestions">
+    <form method="dialog"><button>Cancel</button></form>
+    <h2>Compare Gemini suggestions</h2>
+    <p>
+      Select only values you checked against the document. No fields change
+      until you apply them.
+    </p>
+    <div id="changes"></div>
+    <button class="primary" id="acceptAI" disabled>Apply selected</button>
+  </dialog>
+  <dialog id="grouping">
+    <form method="dialog"><button>Cancel</button></form>
+    <h2>Group pages locally</h2>
+    <p>
+      Choose the same invoice for pages that belong together. Give each separate
+      fee invoice its own number. Check every assignment before continuing.
+    </p>
+    <div id="assignPages"></div>
+    <p role="alert" id="groupError"></p>
+    <button class="primary" id="applyGroup">Read grouped invoices</button>
+  </dialog>
+  <dialog id="library">
+    <form method="dialog"><button>Close</button></form>
+    <h2>Saved layouts</h2>
+    <p>
+      Saved on this browser only. Each layout keeps the supplier name, currency,
+      headings and field labels. Matching uploads still need your review.
+    </p>
+    <div id="templates"></div>
   </dialog>
 </html>
