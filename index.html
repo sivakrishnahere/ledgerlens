@@ -42,6 +42,10 @@
           >Track exceptions and review invoices before recording.</small
         >
       </div>
+      <select id="reader" aria-label="Extraction mode" hidden>
+        <option value="ai">Gemini · full PDF (ask first)</option>
+        <option value="local">Local only</option>
+      </select>
       <select aria-label="Load a sample" id="samples">
         <option value="">Try a sample</option>
         <option value="1.pdf">Office supplies</option>
@@ -190,6 +194,7 @@
           </div>
           <div class="pad">
             <div id="status" role="status">Reading invoice…</div>
+            <button id="compareAI" hidden>Compare readings</button>
             <div id="fields"></div>
             <button id="map" type="button">Assign from source text</button>
             <div id="source">Select a field to see its source line.</div>

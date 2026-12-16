@@ -15,7 +15,7 @@ The brief confirms that staff receive PDFs and scans, retype invoices, and have 
 ## Assumptions I made
 
 - Printed English PDFs up to 40 pages or a single image, up to 12 MB, USD, whole quantities, amounts with at most two decimal places. Use YYYY-MM-DD for confirmed dates. Both dates and explicit tax are required for the standard USD layout.
-- **PDF bundles:** use Review page to select a document. Each page is extracted separately. Do not record an invoice that spans pages without reconciling all pages manually. Switching pages discards unsaved edits after confirmation.
+- **Local-only PDF bundles:** use Review page to select a document. Each page is extracted separately. Do not record an invoice that spans pages without reconciling all pages manually. Switching pages discards unsaved edits after confirmation.
 - **Indian marketplace invoices:** supported INR layouts include labelled tax invoices and bills of supply with IGST or split GST. Dates on those layouts are DD-MM-YYYY. The grid uses net taxable values after discounts. Missing due dates prompt verification. Descriptions may omit wrapped text. Receipt, credit and debit note pages are reference-only. A credit note containing the selected invoice ID in the PDF text layer triggers a hold. Scanned references may be missed.
 - The demo is for synthetic documents. Local history stores vendor, invoice number, normalized key, file fingerprint and page, issue date, GSTIN when detected, amount, currency, timestamp and edit log until site data is cleared. It includes recorded samples. Documents stay in the browser. Downloaded JSON includes source evidence and should be handled accordingly.
 - Recording means a clerk checked transcription. It neither approves nor initiates a payment. A real approval requires the council's own controls.
@@ -40,7 +40,7 @@ The overview starts with six synthetic examples. Try the Duplicates filter to se
 - Focus a field or line cell to find the corresponding document line. Highlighting requires a unique source line with coordinates. OCR can merge rows. Labels indicate the source or a validation problem, not a calibrated probability.
 - **Enhance scan** retries OCR on a grayscale, higher-contrast copy. Compare with the untouched preview. This can also make a poor scan worse.
 - The queue compares each file with earlier entries and local history. [Duplicate rules](desk.js) check matching SHA-256 fingerprints and page numbers, vendor and reference, a single detected GSTIN with the same reference, and vendor spelling variants. Similar OCR references also need matching dates, totals and currency. These checks can miss aliases or incorrectly hold different bills. Escalate matches outside this tool.
-- Excel and CSV contain filtered summaries, one selected page per document. JSON includes individual rows, original values and corrections. Recorded changes retain old and new values, times and an optional reason in browser storage. This audit history is editable browser data and has no authenticated reviewer identity. Avoid sensitive notes.
+- Excel and CSV contain filtered summaries, one row per review. JSON includes individual rows, original values and corrections. Recorded changes retain old and new values, times and an optional reason in browser storage. This audit history is editable browser data and has no authenticated reviewer identity. Avoid sensitive notes.
 
 ### How it works
 
@@ -88,12 +88,18 @@ This is a small browser-side classifier, not a cloud vision model. It has no pro
 
 ## Optional Gemini reader on this computer
 
-The static GitHub Pages demo does not have an API key or a Gemini backend. The optional local Node server binds only to 127.0.0.1:4317. It serves the built application and accepts single-page JPEG requests from its own origin.
+The static GitHub Pages demo does not have an API key or a Gemini backend. The optional local Node server binds only to 127.0.0.1:4317. It serves the built application and accepts PDF and JPEG requests from its own origin.
 
 On Windows with Node 22.12 or newer, run npm ci and npm run build from a fresh source checkout. Then double-click **Start LedgerLens.cmd**. The prebuilt Windows package already contains dist and skips both npm steps. Enter a key at the hidden local prompt. Keep the terminal open while using the app. The launcher does not write the key to a file. It passes the key through the local process environment. Close the window to stop the server. Alternatively set GEMINI_API_KEY in a trusted server environment and run npm run gemini. GEMINI_MODEL overrides the default gemini-3.1-flash-lite.
 
-Open the synthetic retail sample, select **Ask Gemini** and read the confirmation. On approval the local server forwards a JPEG of the entire selected page to Google's Gemini API. It includes any visible names, addresses, identifiers and amounts. Only send synthetic or properly redacted documents. Google says not to send sensitive, confidential or personal information to unpaid services. Check provider terms and pricing before use. Do not paste a key into chat, browser scripts, Vite variables or version control.
+The launcher defaults to **Gemini · full PDF (ask first)**. Approve the file prompt to send the original PDF in one request to Google, including all pages, metadata and hidden text. The app checks the page count before sending. Startup examples do not call Google. Cancel or select **Local only** for page-by-page review. Images and manual page requests use JPEG.
 
-Select only suggestions you verified. Choosing line items replaces the whole grid. The form still checks arithmetic and duplicate history. A source line may refer to the original extraction. Changes are noted in the review history. No model can guarantee accuracy. This local service has no hosted-user authentication or billing controls. Do not expose it on the public internet.
+The form opens after the response. Gemini groups continuation pages, extracts the rows and final totals, and returns separate invoices as separate queue entries. Use the document selector to switch invoices. Review page previews the original without replacing the draft. Reset edits restores that draft. The full-PDF mode disables single-page retries to avoid replacing the combined data. Re-upload to run again.
+
+Each page must occur once in an invoice group or the excluded page list. Missing, repeated or invalid page numbers invalidate the response. Verify the groups yourself, especially any excluded pages. The local comparison covers the first page of each group. For multi-page invoices the app never substitutes first-page amounts for missing whole-invoice totals or rows. Limits are 40 pages, 12 MB, 12 invoices per PDF, 200 rows per invoice and one invoice per page at most. Timeouts and incomplete responses can require a smaller file. A failed full-document request falls back to a clearly marked local page.
+
+Only send synthetic or properly redacted documents. Google says not to send sensitive, confidential or personal information to unpaid services. Check provider terms and pricing before use. Do not paste a key into chat, browser scripts, Vite variables or version control.
+
+For manual retries, select only suggestions you verified. Choosing line items replaces the whole grid. The form still checks arithmetic and duplicate history. A source line may refer to the original extraction. Changes are noted in the review history. No model can guarantee accuracy. This local service has no hosted-user authentication or billing controls. Do not expose it on the public internet.
 
 Run node gemini-check.mjs after building to test the local workflow with a simulated provider. No personal API key is needed for this test.

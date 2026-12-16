@@ -750,3 +750,15 @@ dialog pre {
 #review .head {
   flex-wrap: wrap;
 }
+#compareAI {
+  margin: 0 0 14px;
+  color: #2545a7;
+}
+#reader {
+  background: #f2f0ff;
+  border-color: #cac8ee;
+  color: #423590;
+}
+.title {
+  flex-wrap: wrap;
+}

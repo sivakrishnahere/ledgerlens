@@ -7,10 +7,16 @@ const amounts = (line) =>
     ),
   );
 const fmt = (value) => (value / 100).toFixed(2);
+function marketHeader(text) {
+  return (
+    /unit price/i.test(text) ||
+    /\bUnit\b[^\n]*\n[^\n]*\bQty\b[^\n]*\n[^\n]*\bPrice\b/i.test(text)
+  );
+}
 export function marketplace(text) {
   return (
     /(?:tax invoice|invoice number)/i.test(text) &&
-    /unit price/i.test(text) &&
+    marketHeader(text) &&
     /(?:\b[ICS]GST\b|GST Registration)/i.test(text) &&
     /(?:₹|\bINR\b|\bRs\.)/i.test(text) &&
     /^(?:TOTAL\s*:|.*Tax Type)/im.test(text)
@@ -75,6 +81,7 @@ export function parseMarket(text) {
   if (/not a demand for payment/i.test(text))
     warnings.push("The document says it is not a demand for payment.");
   let start = lines.findIndex((l) => /unit price/i.test(l));
+  if (start < 0) start = lines.findIndex((l) => /^No\.?\s+Price\b/i.test(l));
   const rows = [];
   let prefix = [],
     inferred = false,

@@ -97,3 +97,13 @@ Run `node batch.mjs http://localhost:5173/` after starting the dev server. These
 ## Gemini local integration
 
 The browser check in gemini-check.mjs uses an injected provider response, not a real account. It checks that cancelling sends nothing, requests carry a JPEG, only selected fields change, invalid totals are blocked, confirmation resets and a simulated quota error preserves the form. Direct requests without the local origin and required header are rejected. Live account access and model accuracy are unverified.
+
+## Gemini-first and retail regression checks
+
+- A marketplace PDF split Unit and Price across header lines. The reader missed the table. After allowing a wrapped heading, the PDF text produced INR 1,474.58 plus 265.42 tax, matching the printed 1,740.00. An OCR retry retained the product total.
+- An apparel invoice separated the description, HSN and amounts and printed a fee on another page. After adding a GST table reader, the product page gave INR 4,660.19 plus 139.81 tax and the fee page gave INR 16.95 plus 3.05. Checked the two totals against the PDF separately. Kept the documents local and used invented examples in regression tests.
+- Automated browser checks use a simulated provider. Verified a declined prompt, successful draft, blank field fallback, manual changes, validation hold, provider quota error and local-only mode. Unit tests also check conflicting totals. These tests measure the integration, not real Gemini accuracy.
+
+### Whole PDF mode
+
+Generated a synthetic four-page PDF in Chrome. The simulated Gemini endpoint received the exact PDF bytes once. Pages 1 and 2 produced one invoice with a total of 60.00. Page 3 produced a separate invoice for 20.00. Page 4 appeared in the excluded page warning. Previewing page 2 preserved a vendor edit without another request. Omitting page 4 from the simulated response held the review. No private invoices or real provider keys were used in this integration test.

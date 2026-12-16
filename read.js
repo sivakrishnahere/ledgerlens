@@ -67,7 +67,21 @@ function lines(items) {
       ],
     }));
 }
-export async function read(file, force = false, selected = 0) {
+export async function pdfCount(file) {
+  if (file.size > 12 * 1024 * 1024) throw Error("Choose a file under 12 MB.");
+  const doc = await pdf.getDocument({
+    data: new Uint8Array(await file.arrayBuffer()),
+    isEvalSupported: false,
+  }).promise;
+  try {
+    if (doc.numPages > 40)
+      throw Error("Split files longer than 40 pages into smaller bundles.");
+    return doc.numPages;
+  } finally {
+    await doc.destroy();
+  }
+}
+export async function read(file, force = false, selected = 0, onRendered) {
   if (file.size > 12 * 1024 * 1024) throw Error("Choose a file under 12 MB.");
   const canvas = document.createElement("canvas"),
     ctx = canvas.getContext("2d");
@@ -98,6 +112,7 @@ export async function read(file, force = false, selected = 0) {
             kind: classify(raw),
             total:
               raw.match(/^TOTAL:\s*.*?((?:₹|INR)\s*[\d,.]+)\s*$/im)?.[1] ||
+              raw.match(/^TOTAL\s+Rs.*?(Rs\.?\s*[\d,.]+)\s*$/im)?.[1] ||
               raw.match(/^Grand Total\s*([₹$]?[\d, .]+)/im)?.[1] ||
               "",
           });
@@ -151,9 +166,17 @@ export async function read(file, force = false, selected = 0) {
     ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
     image.close();
   }
+  const cloudRead = onRendered?.({ canvas, text, pages, pageNumber });
+  let ocrFailed = false;
   if (force || text.trim().length < 35) {
-    ({ text, boxes } = await recognize(canvas, force === "enhance"));
-    ocr = true;
+    try {
+      ({ text, boxes } = await recognize(canvas, force === "enhance"));
+      ocr = true;
+    } catch (err) {
+      if (force) throw err;
+      ocrFailed = true;
+    }
   }
-  return { canvas, text, ocr, pages, pageNumber, boxes, pdfBoxes };
+  await cloudRead;
+  return { canvas, text, ocr, pages, pageNumber, boxes, pdfBoxes, ocrFailed };
 }

@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { serverFor } from "./gemini.mjs";
@@ -12,21 +13,50 @@ const example = {
   total: "599.00",
   items: [],
 };
-let calls = 0;
+let calls = 0,
+  expected;
 const server = serverFor("mock-secret", async (url, options) => {
   calls++;
   assert.equal(options.headers["x-goog-api-key"], "mock-secret");
-  assert.ok(
-    JSON.parse(options.body).contents[0].parts[1].inlineData.data.startsWith(
-      "/9j/",
-    ),
-  );
-  if (calls > 1) return new Response("", { status: 429 });
+  const request = JSON.parse(options.body);
+  const part = request.contents[0].parts[1].inlineData;
+  if (calls <= 2) assert.ok(part.data.startsWith("/9j/"));
+  else {
+    assert.equal(part.mimeType, "application/pdf");
+    assert.deepEqual(Buffer.from(part.data, "base64"), expected);
+    assert.ok(request.generationConfig.responseJsonSchema.properties.invoices);
+  }
+  const payload =
+    calls <= 2
+      ? example
+      : calls === 3
+        ? { invoices: [{ ...example, pages: [1] }], otherPages: [] }
+        : {
+            invoices: [
+              {
+                ...example,
+                number: "A42",
+                pages: [1, 2],
+                subtotal: "60.00",
+                tax: "0.00",
+                total: "60.00",
+                items: ["20.00", "40.00"].map((amount, i) => ({
+                  description: "Item " + i,
+                  quantity: "1",
+                  unitPrice: amount,
+                  amount,
+                })),
+              },
+              { ...example, number: "B50", pages: [3], total: "20.00" },
+            ],
+            otherPages: calls === 5 ? [] : [4],
+          };
+  if (calls === 2) return new Response("", { status: 429 });
   return Response.json({
     candidates: [
       {
         finishReason: "STOP",
-        content: { parts: [{ text: JSON.stringify(example) }] },
+        content: { parts: [{ text: JSON.stringify(payload) }] },
       },
     ],
   });
@@ -69,6 +99,86 @@ try {
   assert.match(await p.innerText("#message"), /quota/);
   assert.equal(await p.inputValue("#f-total"), "599.00");
   assert(!(await p.content()).includes("mock-secret"));
+  const upload = async (file) => {
+    await p.setInputFiles("#file", "public/" + file);
+    await p.waitForFunction(() => !document.querySelector("main").inert);
+  };
+  await p.reload();
+  await p.waitForSelector("#entries tr");
+  assert.equal(await p.inputValue("#reader"), "ai");
+  p.once("dialog", (d) => d.dismiss());
+  await upload("1.pdf");
+  assert.equal(calls, 2);
+  p.once("dialog", (d) => d.accept());
+  expected = await readFile("public/4.pdf");
+  await upload("4.pdf");
+  assert.equal(calls, 3);
+  assert.equal(await p.inputValue("#f-number"), "DEMO");
+  assert.equal(await p.inputValue("#f-issued"), "2026-11-02");
+  assert(await p.isVisible("#compareAI"));
+  assert(await p.isDisabled("#save"));
+  await p.click("#reset");
+  assert.match(await p.innerText("#method"), /full PDF/);
+  assert.equal(await p.inputValue("#f-number"), "DEMO");
+  await p.selectOption("#reader", "local");
+  await upload("6.pdf");
+  assert.equal(calls, 3);
+  const fixture = await b.newPage();
+  await fixture.setContent(
+    [
+      "Invoice A42 Item 0 20.00",
+      "Item 1 40.00 Total 60.00",
+      "Invoice B50 Total 20.00",
+      "Other supporting correspondence",
+    ]
+      .map(
+        (t) =>
+          '<section style="break-after:page">' +
+          t +
+          " Synthetic test document for LedgerLens</section>",
+      )
+      .join(""),
+  );
+  expected = await fixture.pdf();
+  await fixture.close();
+  await p.selectOption("#reader", "ai");
+  const uploadBundle = async () => {
+    p.once("dialog", async (d) => {
+      assert.match(d.message(), /entire PDF.*4 pages/);
+      await d.accept();
+    });
+    await p.setInputFiles("#file", {
+      name: "bundle.pdf",
+      mimeType: "application/pdf",
+      buffer: expected,
+    });
+    await p.waitForFunction(() => !document.querySelector("main").inert);
+  };
+  await uploadBundle();
+  assert.equal(calls, 4);
+  assert.equal(await p.inputValue("#f-number"), "A42");
+  assert.equal(await p.inputValue("#f-total"), "60.00");
+  assert.match(await p.innerText("#status"), /Excluded pages 4/);
+  await p.fill("#f-vendor", "Edited supplier");
+  await p.selectOption("#pages", "2");
+  await p.waitForFunction(() => !document.querySelector("main").inert);
+  assert.equal(await p.inputValue("#f-vendor"), "Edited supplier");
+  assert.equal(await p.inputValue("#f-total"), "60.00");
+  assert.equal(calls, 4);
+  await p.selectOption("#choose", {
+    label: await p.locator("#choose option").last().innerText(),
+  });
+  assert.equal(await p.inputValue("#f-number"), "B50");
+  assert.equal(await p.inputValue("#f-total"), "20.00");
+  await uploadBundle();
+  assert.equal(calls, 5);
+  assert.match(await p.innerText("#status"), /Full PDF unverified/);
+  console.log(
+    "Full PDF sent once, page groups, retained edits, separate invoices and incomplete coverage rejection passed",
+  );
+  console.log(
+    "AI-first, decline, missing field fallback and local-only checks passed",
+  );
   console.log(
     "Passed: no automatic requests, cancel, one-page request, selective apply, math hold, quota handling, server-only key",
   );

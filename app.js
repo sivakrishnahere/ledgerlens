@@ -1,5 +1,6 @@
+import { compareReadings } from "./compare.js";
 import { classify } from "./gst.js";
-import { read } from "./read.js";
+import { read, pdfCount } from "./read.js";
 import { labels, columns, extract, key, check } from "./logic.js";
 const $ = (id) => document.getElementById(id);
 const node = (tag, text = "") => {
@@ -184,7 +185,11 @@ function filter() {
         e.error ||
           (e.sample ? "Sample · " : "") +
             e.file.name +
-            (e.result?.pages.length > 1 ? " · p. " + e.result.pageNumber : ""),
+            (e.documentRead
+              ? " · pp. " + e.documentRead.pages.join(", ")
+              : e.result?.pages.length > 1
+                ? " · p. " + e.result.pageNumber
+                : ""),
       ),
     );
     wrap.append(icon, meta);
@@ -250,7 +255,7 @@ $("export").onchange = async (e) => {
 $("help").onclick = () =>
   show(
     "Using LedgerLens",
-    "Choose up to 12 documents. Files stay in this tab and are lost on reload. Your first upload replaces the sample queue. Open a row to inspect it. For PDF bundles the queue represents one selected page per file. Check all pages separately.\n\nReady means automated checks passed. Compare all fields with the original. Duplicate holds use earlier queue entries and local reviews only. No payments are made.\n\nSelect a field to highlight the corresponding line when available. Run OCR to compare readings or Enhance scan to retry in high contrast. The original image stays untouched.\n\nExports use the current queue filters. Recorded review details and correction logs remain in this browser until site data is cleared. Use synthetic documents for demonstrations.",
+    "Choose up to 12 documents. The queue clears on reload. If you approve Gemini, the whole PDF or image goes to Google. Your first upload replaces the sample queue. Open a row to inspect it. Gemini groups pages into separate invoices. Check the page assignments and use the document selector to switch invoices. Local mode reviews one page at a time.\n\nReady means automated checks passed. Compare all fields with the original. Duplicate holds use earlier queue entries and local reviews only. No payments are made.\n\nSelect a field to highlight the corresponding line when available. Run OCR to compare readings or Enhance scan to retry in high contrast. The original image stays untouched.\n\nExports use the current queue filters. Recorded review details and correction logs remain in this browser until site data is cleared. Use synthetic documents for demonstrations.",
   );
 $("home").onclick = $("back").onclick = () => page(false);
 $("reviewTab").onclick = () =>
@@ -321,9 +326,9 @@ async function batch(inputs, initial = false) {
         const f = sample
           ? new File([await (await fetch("./" + input)).blob()], input)
           : input;
-        const e = await inspect(f, false, 0, sample);
-        queue.push(e);
-        first ??= e;
+        const entries = await readUpload(f, sample, !initial);
+        queue.push(...entries);
+        first ??= entries[0];
       } catch (err) {
         queue.push({
           file: { name },
@@ -339,11 +344,132 @@ async function batch(inputs, initial = false) {
     busy("");
   }
 }
-async function inspect(file, force, selected, sample) {
-  const result = await read(file, force, selected);
-  let original;
-
-  original = extract(result.text);
+async function readUpload(file, sample, ask) {
+  if (
+    !ask ||
+    !cloudEnabled ||
+    $("reader").value !== "ai" ||
+    !/\.pdf$/i.test(file.name)
+  )
+    return [await inspect(file, false, 0, sample, ask)];
+  const count = await pdfCount(file);
+  if (
+    !window.confirm(
+      "Send the entire PDF " +
+        file.name +
+        " (" +
+        count +
+        " pages) to Google Gemini in one request? This includes all pages, hidden text and metadata. Only use synthetic or permanently redacted files. Free-tier inputs may be used to improve services. Charges may apply. Cancel for local page-by-page review.",
+    )
+  )
+    return [await inspect(file, false, 0, sample)];
+  busy("Reading all " + count + " pages with Gemini…");
+  let bundle;
+  try {
+    const response = await fetch("/api/gemini", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/pdf",
+        "X-LedgerLens": "review-document",
+        "X-Page-Count": String(count),
+      },
+      body: file,
+    });
+    bundle = await response.json();
+    if (!response.ok) throw Error(bundle.error || "Document request failed.");
+  } catch (err) {
+    const e = await inspect(file, false, 0, sample);
+    e.original.warnings.unshift(
+      "Whole PDF reading failed. " + err.message + " Local page only.",
+    );
+    if (count > 1)
+      e.original.block =
+        "Full PDF unverified. Retry the upload or review pages locally.";
+    return [e];
+  }
+  const { invoices, otherPages } = bundle.result;
+  if (invoices.length > 12)
+    throw Error("More than 12 invoices. Split this PDF into smaller files.");
+  const entries = [];
+  for (const [i, invoice] of invoices.entries()) {
+    busy("Checking invoice " + (i + 1) + " of " + invoices.length + "…");
+    const e = await inspect(
+      file,
+      false,
+      invoice.pages[0],
+      sample,
+      false,
+      invoice.pages,
+    );
+    e.documentRead = {
+      pages: invoice.pages,
+      otherPages,
+      count,
+      index: i + 1,
+      total: invoices.length,
+    };
+    e.original.warnings.unshift(
+      "PDF · " +
+        count +
+        " pages checked by Gemini. Invoice " +
+        (i + 1) +
+        " of " +
+        invoices.length +
+        " · pages " +
+        invoice.pages.join(", ") +
+        ". Verify page grouping and totals.",
+    );
+    if (otherPages.length)
+      e.original.warnings.push(
+        "Excluded pages " +
+          otherPages.join(", ") +
+          ". Check for credits or omitted invoices.",
+      );
+    if (invoice.pages.length > 1)
+      e.original.warnings.push(
+        "Local comparison covers page " +
+          invoice.pages[0] +
+          " only. Verify every row against all invoice pages.",
+      );
+    if (!e.original.referenceOnly) {
+      applyFirst(e, { model: bundle.model, result: invoice.result });
+      e.draft = structuredClone(e.data);
+    }
+    entries.push(e);
+  }
+  return entries;
+}
+async function inspect(file, force, selected, sample, ask = false, group) {
+  let reading, problem;
+  const result = await read(file, force, selected, async (result) => {
+    const kindAtUpload =
+      result.pages[result.pageNumber - 1]?.kind || classify(result.text);
+    if (
+      ask &&
+      !/\.pdf$/i.test(file.name) &&
+      cloudEnabled &&
+      $("reader").value === "ai" &&
+      !/note|continuation/i.test(kindAtUpload) &&
+      !/^\s*[2-9]\d* of \d+\s*$/im.test(result.text) &&
+      consent(file, result)
+    ) {
+      busy("Gemini is reading page " + result.pageNumber + "…");
+      try {
+        reading = await requestReading(result);
+      } catch (err) {
+        problem = err.message;
+      }
+    }
+  });
+  let original = extract(result.text);
+  if (result.ocrFailed)
+    original.warnings.push(
+      "Local OCR unavailable. Verify all values against the page.",
+    );
+  if (problem)
+    original.warnings.push(
+      "Gemini unavailable · " + problem + " Using local extraction.",
+    );
   const embedded = result.pages[result.pageNumber - 1]?.raw;
   if (force && embedded?.trim().length >= 35) {
     const pdf = extract(embedded);
@@ -369,7 +495,7 @@ async function inspect(file, force, selected, sample) {
     result.pages[result.pageNumber - 1]?.kind || classify(result.text);
   if (/note/i.test(kind) || /note/i.test(classify(result.text)))
     original.block = "Supporting note only. Do not record as an invoice.";
-  if (result.pages.length > 1)
+  if (!group && result.pages.length > 1)
     original.warnings.push(
       "Page " +
         result.pageNumber +
@@ -407,7 +533,7 @@ async function inspect(file, force, selected, sample) {
     ),
   ];
   const gstin = ids.length === 1 ? ids[0][1].toUpperCase() : "";
-  return {
+  const entry = {
     file,
     result,
     original,
@@ -419,6 +545,8 @@ async function inspect(file, force, selected, sample) {
     audit: [],
     reason: "",
   };
+  if (reading && !original.referenceOnly) applyFirst(entry, reading);
+  return entry;
 }
 function formFields() {
   $("source").textContent = "Select a field to see its source line.";
@@ -592,7 +720,8 @@ $("download").onclick = () => {
     status: recorded ? "recorded" : issues.length ? "hold" : "draft",
     verified: $("confirm").checked,
     method: $("method").textContent,
-    page: result.pageNumber,
+    page: current.documentRead?.pages[0] ?? result.pageNumber,
+    documentRead: current.documentRead,
     audit: current.audit,
     reason: current.reason,
     invoice: data,
@@ -600,6 +729,7 @@ $("download").onclick = () => {
     issues: recorded ? [] : issues,
     warnings: original.warnings,
     geminiEdits: !!current.aiEdited,
+    geminiComparison: current.aiRead,
     sourceLines: original.sources,
     fieldEvidence: original.evidence,
     assignedLines: current.mapped,
@@ -618,7 +748,17 @@ function openEntry(e) {
   ({ file, result, original, data, recorded } = e);
   $("choose").replaceChildren(
     ...queue.map((q, i) => {
-      const opt = new Option(i + 1 + " · " + q.file.name, i);
+      const opt = new Option(
+        i +
+          1 +
+          " · " +
+          q.file.name +
+          (q.documentRead
+            ? " · " +
+              (q.data.number || "pages " + q.documentRead.pages.join(", "))
+            : ""),
+        i,
+      );
       opt.disabled = !!q.error;
       return opt;
     }),
@@ -634,6 +774,9 @@ function openEntry(e) {
     ),
   );
   $("pages").value = result.pageNumber;
+  $("pager").querySelector("small").textContent = e.documentRead
+    ? "Preview only · invoice pages " + e.documentRead.pages.join(", ")
+    : "Separate page reviews · No totals combined";
   $("pager").hidden = result.pages.length < 2;
   $("review").classList.toggle("reference", !!original.referenceOnly);
   const sheet = node("div");
@@ -653,15 +796,21 @@ function openEntry(e) {
     : result.comparison
       ? "PDF text · OCR checked"
       : "PDF text layer";
+  $("compareAI").hidden = !e.aiRead;
+  if (e.aiRead?.used.length) $("method").textContent = "Gemini + local checks";
+  if (e.documentRead)
+    $("method").textContent =
+      "Gemini · full PDF (" + e.documentRead.count + " pages)";
   $("reason").value = e.reason;
   $("reviewTab").disabled = false;
   page(true);
   formFields();
   $("confirm").checked = recorded;
   $("reset").disabled = recorded;
-  $("gemini").disabled = recorded || !!original.referenceOnly;
+  $("gemini").disabled =
+    recorded || !!original.referenceOnly || !!e.documentRead;
   $("map").disabled = recorded;
-  $("ocr").disabled = $("enhance").disabled = recorded;
+  $("ocr").disabled = $("enhance").disabled = recorded || !!e.documentRead;
   document
     .querySelectorAll("#review input,#items button,#add")
     .forEach((el) => (el.disabled = recorded));
@@ -676,7 +825,7 @@ async function retry(force, n) {
     return;
   busy(force ? "Comparing OCR readings…" : "Reading page…");
   try {
-    const e = await inspect(file, force, n, current.sample);
+    const e = await inspect(file, force, n, current.sample, !force);
     e.enhanced = force === "enhance";
     if (force) {
       e.audit = current.audit.slice();
@@ -697,7 +846,23 @@ async function retry(force, n) {
 }
 $("ocr").onclick = () => retry(true, result.pageNumber);
 $("enhance").onclick = () => retry("enhance", result.pageNumber);
-$("pages").onchange = () => retry(false, +$("pages").value);
+$("pages").onchange = async () => {
+  const n = +$("pages").value;
+  if (!current.documentRead) return retry(false, n);
+  busy("Previewing page " + n + "…");
+  try {
+    const checked = $("confirm").checked;
+    current.result = await read(file, false, n);
+    openEntry(current);
+    $("confirm").checked = checked;
+    validate();
+  } catch (err) {
+    $("pages").value = result.pageNumber;
+    notify(err.message);
+  } finally {
+    busy("");
+  }
+};
 function highlight(source) {
   const mark = $("highlight");
   mark.hidden = true;
@@ -765,14 +930,19 @@ $("reset").onclick = () => {
   logChange(
     "Reset fields",
     JSON.stringify(data),
-    JSON.stringify(original.data),
+    JSON.stringify(current.draft ?? original.data),
   );
   current.mapped = {};
   current.aiEdited = false;
-  current.data = data = structuredClone(original.data);
+  if (current.aiRead && !current.draft) {
+    current.aiRead.used = [];
+    original.warnings = original.warnings.filter(
+      (warning) => !warning.startsWith("Gemini draft"),
+    );
+  }
+  current.data = data = structuredClone(current.draft ?? original.data);
   data.items.forEach((r, i) => itemSources.set(r, original.sources.items[i]));
-  formFields();
-  $("confirm").checked = recorded;
+  openEntry(current);
 };
 function indicators(issues) {
   for (const k of Object.keys(labels)) {
@@ -795,6 +965,11 @@ function indicators(issues) {
                 : original.sources[k]
                   ? "PDF text"
                   : "Inferred");
+    if (
+      current.aiRead?.used.includes(k) &&
+      data[k] === current.aiRead.proposed[k]
+    )
+      badge.textContent = bad ? "Check AI" : "Gemini";
     badge.className = "evidence" + (bad ? " flag" : "");
   }
   $("why").hidden =
@@ -897,10 +1072,110 @@ document.addEventListener("selectionchange", () => {
 });
 
 // The local server marks its own HTML. Static hosting never asks for a key.
+const cloudEnabled = document.documentElement.dataset.localGemini === "true";
+async function requestReading(result) {
+  const image = await new Promise((resolve) =>
+    result.canvas.toBlob(resolve, "image/jpeg", 0.94),
+  );
+  if (!image) throw Error("Could not render page.");
+  const response = await fetch("/api/gemini", {
+    method: "POST",
+    headers: { "Content-Type": "image/jpeg", "X-LedgerLens": "review-page" },
+    body: image,
+  });
+  const body = await response.json();
+  if (!response.ok) throw Error(body.error || "Gemini request failed.");
+  return body;
+}
+function consent(file, result) {
+  return window.confirm(
+    "Send " +
+      file.name +
+      " · page " +
+      result.pageNumber +
+      " to Google Gemini? The entire visible page, including addresses and other personal information, will be shared. Only use synthetic or fully redacted pages. Free-tier data may be used to improve services. Charges may apply. Cancel to read locally.",
+  );
+}
+function applyFirst(entry, reading) {
+  const { original, result } = entry;
+  const { data, used, conflicts, fallback, retained } = compareReadings(
+    original.data,
+    reading.result,
+    entry.documentRead?.pages.length > 1,
+  );
+  entry.aiRead = {
+    model: reading.model,
+    proposed: reading.result,
+    used,
+    conflicts,
+    fallback,
+    retained,
+  };
+  entry.data = data;
+  if (!used.includes("items"))
+    data.items.forEach((r, i) => itemSources.set(r, original.sources.items[i]));
+  if (retained)
+    original.warnings.push(
+      "Gemini introduced validation errors. Kept the balanced local reading.",
+    );
+  else if (!used.length)
+    original.warnings.push(
+      "No usable Gemini fields. Local extraction retained.",
+    );
+  else
+    original.warnings.push(
+      "Gemini draft · Check every field against the original.",
+    );
+  if (conflicts.length)
+    original.warnings.push(
+      "Readings differ on " +
+        conflicts.join(", ") +
+        ". Compare both before recording.",
+    );
+  if (fallback.length)
+    original.warnings.push("Local fallback: " + fallback.join(", ") + ".");
+  if (
+    data.number &&
+    result.pages.some(
+      (p) => /credit note/i.test(p.kind) && p.raw.includes(data.number),
+    )
+  )
+    original.block = "Related credit note found. Reconcile before recording.";
+  entry.audit.push({
+    at: new Date().toISOString(),
+    field: "Gemini first · " + reading.model,
+    before: "Local extraction",
+    after: used.join(", ") || "Local fields retained",
+  });
+}
+$("compareAI").onclick = () => {
+  const remote = current.aiRead.proposed;
+  const display = (v) =>
+    Array.isArray(v)
+      ? v.map((row) => row.join(" · ")).join("\n")
+      : v || "Missing";
+  show(
+    current.documentRead
+      ? "Gemini and local page " + current.documentRead.pages[0]
+      : "Gemini and local readings",
+    [...Object.keys(labels), "items"]
+      .map(
+        (k) =>
+          (labels[k] || "Line items") +
+          "\nGemini · " +
+          display(remote[k]) +
+          "\nLocal · " +
+          display(original.data[k]),
+      )
+      .join("\n\n"),
+  );
+};
+
 const geminiButton = $("gemini");
 if (document.documentElement.dataset.localGemini === "true") {
+  $("reader").hidden = false;
   geminiButton.hidden = false;
-  document.querySelector(".local").textContent = "Gemini available · opt-in";
+  document.querySelector(".local").textContent = "Gemini available · ask first";
   geminiButton.onclick = async () => {
     if (recorded || original.referenceOnly) return;
     const page = result.pageNumber;
@@ -915,20 +1190,7 @@ if (document.documentElement.dataset.localGemini === "true") {
     busy("Reading page " + page + " with Gemini…");
     notify();
     try {
-      const image = await new Promise((resolve) =>
-        result.canvas.toBlob(resolve, "image/jpeg", 0.92),
-      );
-      if (!image) throw Error("Could not render page.");
-      const response = await fetch("/api/gemini", {
-        method: "POST",
-        headers: {
-          "Content-Type": "image/jpeg",
-          "X-LedgerLens": "review-page",
-        },
-        body: image,
-      });
-      const body = await response.json();
-      if (!response.ok) throw Error(body.error || "Gemini request failed.");
+      const body = await requestReading(result);
       previewGemini(body.result, body.model);
     } catch (e) {
       notify(e.message);

@@ -12,7 +12,9 @@ export const labels = {
   total: "Total",
 };
 export const columns = ["Description", "Qty", "Unit price", "Amount"];
+import { hasMerchantTable, parseMerchant } from "./merchant.js";
 export function extract(text) {
+  if (hasMerchantTable(text)) return parseMerchant(text);
   if (marketplace(text)) return parseMarket(text);
   if (
     /^(Tax Invoice|Bill of Supply)$/im.test(text) &&

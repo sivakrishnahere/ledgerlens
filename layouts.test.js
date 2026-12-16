@@ -67,3 +67,14 @@ for (const [iso, sign] of [
     assert.deepEqual(check(data), []);
   });
 }
+test("marketplace unit and price split across header lines", () => {
+  const { data, block } = extract(
+    example.replace(
+      "Description Unit Price Discount Qty\nNo Amount",
+      "Sl. Unit Net Tax Tax Tax Total\nDescription Discount Qty\nNo Price Amount",
+    ),
+  );
+  assert.equal(block, undefined);
+  assert.deepEqual(data.items, extract(example).data.items);
+  assert.deepEqual(check(data), []);
+});

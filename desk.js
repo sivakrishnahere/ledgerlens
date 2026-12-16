@@ -117,7 +117,7 @@ export function sheetRows(entries, queue, history) {
     rows.push(
       [
         e.file.name,
-        e.result?.pageNumber || "",
+        e.documentRead?.pages.join(", ") || e.result?.pageNumber || "",
         d.vendor,
         d.number,
         d.issued,
