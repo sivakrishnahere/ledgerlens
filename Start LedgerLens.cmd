@@ -14,6 +14,6 @@ if not exist dist\index.html (
 )
 echo LedgerLens - local Gemini reader
 echo Only send synthetic or fully redacted documents to the free API.
-powershell.exe -NoProfile -Command "$k=Read-Host 'Paste Gemini API key here and press Enter (hidden)' -AsSecureString; if($k.Length -eq 0){exit 1}; try {$env:GEMINI_API_KEY=[System.Net.NetworkCredential]::new('', $k).Password; node.exe .\gemini.mjs --open; exit $LASTEXITCODE} finally {Remove-Item Env:GEMINI_API_KEY -ErrorAction SilentlyContinue; $k.Dispose()}"
+powershell.exe -NoProfile -Command "$k=Read-Host 'Press Enter for local only, or paste a Gemini API key (hidden)' -AsSecureString; if($k.Length -eq 0){node.exe .\gemini.mjs --local --open; exit $LASTEXITCODE}; try {$env:GEMINI_API_KEY=[System.Net.NetworkCredential]::new('', $k).Password; node.exe .\gemini.mjs --open; exit $LASTEXITCODE} finally {Remove-Item Env:GEMINI_API_KEY -ErrorAction SilentlyContinue; $k.Dispose()}"
 if errorlevel 1 pause
 endlocal

@@ -2,7 +2,7 @@ import { check, labels, cents } from "./logic.js";
 const money = ["subtotal", "tax", "total"];
 const tidy = (s) => s.trim().replace(/\s+/g, " ");
 const lines = (text) => text.split("\n").map(tidy).filter(Boolean);
-function structure(text) {
+export function structure(text) {
   // Keep only ordered layout keywords, never the invoice's changing values.
   return lines(text)
     .map((line) =>
@@ -17,6 +17,12 @@ function structure(text) {
     .slice(0, 100)
     .join("|");
 }
+function description(s) {
+  return tidy(s)
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
 function same(k, a, b) {
   if (money.includes(k)) return cents(a) !== null && cents(a) === cents(b);
   if (k === "items")
@@ -24,7 +30,11 @@ function same(k, a, b) {
       a.length === b.length &&
       a.every((r, i) =>
         r.every((v, j) =>
-          j < 2 ? tidy(v) === tidy(b[i][j]) : same("total", v, b[i][j]),
+          j === 0
+            ? description(v) === description(b[i][j])
+            : j === 1
+              ? tidy(v) === tidy(b[i][j])
+              : same("total", v, b[i][j]),
         ),
       )
     );
@@ -108,14 +118,55 @@ export function trainLayout(text, original, verified) {
     if (prefix) t.rules[k] = prefix;
   }
   const trial = readTemplate(t, text, original);
-  if (
-    !trial ||
-    ![...Object.keys(labels), "items"].every((k) =>
-      same(k, trial.data[k], verified[k]),
-    )
-  )
+  if (!trial) {
+    const issues = check(original.data).map((x) => x[1]);
     throw Error(
-      "The local reader could not reproduce all verified values and rows. This layout still needs manual review or Gemini.",
+      "Could not verify this layout locally. " +
+        (issues.join(" · ") ||
+          "Check the supplier, currency and repeated or conflicting labels.") +
+        " No layout saved.",
+    );
+  }
+  const differences = Object.keys(labels)
+    .filter((k) => !same(k, trial.data[k], verified[k]))
+    .map((k) => labels[k]);
+  if (
+    !differences.length &&
+    !same("items", trial.data.items, verified.items) &&
+    same(
+      "items",
+      trial.data.items,
+      verified.items.map((row, i) => [
+        trial.data.items[i]?.[0] || "",
+        ...row.slice(1),
+      ]),
+    )
+  ) {
+    const err = Error("Local and reviewed line descriptions differ.");
+    err.localDraft = trial.data;
+    throw err;
+  }
+  if (!same("items", trial.data.items, verified.items)) {
+    const rows = trial.data.items;
+    if (rows.length !== verified.items.length)
+      differences.push(
+        "row count (local " +
+          rows.length +
+          ", reviewed " +
+          verified.items.length +
+          ")",
+      );
+    else
+      rows.forEach((row, i) => {
+        if (!same("items", [row], [verified.items[i]]))
+          differences.push("row " + (i + 1));
+      });
+  }
+  if (differences.length)
+    throw Error(
+      "Local and reviewed values differ on " +
+        differences.join(", ") +
+        ". Check the original before teaching. No layout saved.",
     );
   return t;
 }

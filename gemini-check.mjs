@@ -27,30 +27,61 @@ const server = serverFor("mock-secret", async (url, options) => {
     assert.ok(request.generationConfig.responseJsonSchema.properties.invoices);
   }
   const payload =
-    calls <= 2
-      ? example
-      : calls === 3
-        ? { invoices: [{ ...example, pages: [1] }], otherPages: [] }
-        : {
-            invoices: [
-              {
-                ...example,
-                number: "A42",
-                pages: [1, 2],
-                subtotal: "60.00",
-                tax: "0.00",
-                total: "60.00",
-                items: ["20.00", "40.00"].map((amount, i) => ({
-                  description: "Item " + i,
+    calls === 6
+      ? {
+          invoices: [
+            {
+              ...example,
+              vendor: "Oak Supply",
+              number: "OAK-11",
+              pages: [1, 2],
+              issued: "2026-11-02",
+              due: "2026-12-02",
+              subtotal: "60.00",
+              tax: "3.00",
+              total: "63.00",
+              items: [
+                {
+                  description: "Paper",
+                  quantity: "2",
+                  unitPrice: "10.00",
+                  amount: "20.00",
+                },
+                {
+                  description: "Lamp",
                   quantity: "1",
-                  unitPrice: amount,
-                  amount,
-                })),
-              },
-              { ...example, number: "B50", pages: [3], total: "20.00" },
-            ],
-            otherPages: calls === 5 ? [] : [4],
-          };
+                  unitPrice: "40.00",
+                  amount: "40.00",
+                },
+              ],
+            },
+          ],
+          otherPages: [],
+        }
+      : calls <= 2
+        ? example
+        : calls === 3
+          ? { invoices: [{ ...example, pages: [1] }], otherPages: [] }
+          : {
+              invoices: [
+                {
+                  ...example,
+                  number: "A42",
+                  pages: [1, 2],
+                  subtotal: "60.00",
+                  tax: "0.00",
+                  total: "60.00",
+                  items: ["20.00", "40.00"].map((amount, i) => ({
+                    description: "Item " + i,
+                    quantity: "1",
+                    unitPrice: amount,
+                    amount,
+                  })),
+                },
+                { ...example, number: "B50", pages: [3], total: "20.00" },
+              ],
+              otherPages: calls === 5 ? [] : [4],
+            };
   if (calls === 2) return new Response("", { status: 429 });
   return Response.json({
     candidates: [
@@ -237,6 +268,91 @@ try {
   await p.click("#templates button");
   assert.match(await p.innerText("#layouts"), /0/);
   assert.equal(calls, 5);
+  await p.click("#library form button");
+  const spanning = async (id, price) => {
+    const pages = [
+      "Vendor: Oak Supply",
+      "Invoice #: " + id,
+      "Issue date: 2026-11-02",
+      "Due date: 2026-12-02",
+      "Currency: USD",
+      "Description Qty Price Amount",
+      "Paper 2 $10.00 $20.00",
+      "Page 1 of 2",
+    ];
+    const end = [
+      "Invoice #: " + id,
+      "Description Qty Price Amount",
+      "Lamp 1 $" + price + ".00 $" + price + ".00",
+      "Subtotal $" + (20 + price) + ".00",
+      "Tax $3.00",
+      "Total $" + (23 + price) + ".00",
+      "Page 2 of 2",
+    ];
+    await synthetic.setContent(
+      '<section style="break-after:page">' +
+        pages.join("<br>") +
+        "</section>" +
+        end.join("<br>"),
+    );
+    expected = await synthetic.pdf();
+    await p.setInputFiles("#file", {
+      name: "oak.pdf",
+      mimeType: "application/pdf",
+      buffer: expected,
+    });
+    await p.waitForFunction(() => !document.querySelector("main").inert);
+  };
+  p.once("dialog", (d) => d.accept());
+  await spanning("OAK-11", 40);
+  assert.equal(calls, 6);
+  await p.check("#confirm");
+  await p.click("#save");
+  await p.selectOption("#pages", "2");
+  await p.waitForFunction(() => !document.querySelector("main").inert);
+  p.once("dialog", (d) => d.accept());
+  await p.click("#train");
+  assert.match(await p.innerText("#trainingHint"), /Layout saved/);
+  await p.reload();
+  await p.waitForSelector("#entries tr");
+  p.on("dialog", decline);
+  await spanning("OAK-12", 75);
+  assert.equal(prompts, 1);
+  assert.equal(calls, 6);
+  assert.equal(await p.inputValue("#f-number"), "OAK-12");
+  assert.equal(await p.inputValue("#f-total"), "98.00");
+  assert.equal(await p.locator("#items input").count(), 8);
+  assert.match(await p.innerText("#status"), /All 2 pages read locally/);
+  assert.equal(await p.isChecked("#confirm"), false);
+  await p.check("#confirm");
+  assert(await p.isEnabled("#save"));
+  await spanning("OAK-11", 40);
+  assert.match(await p.innerText("#status"), /duplicate/i);
+  assert.equal(calls, 6);
+  await p.click("#layouts");
+  p.off("dialog", decline);
+  p.once("dialog", (d) => d.accept());
+  await p.click("#templates button");
+  await p.click("#library form button");
+  await p.selectOption("#reader", "local");
+  await spanning("OAK-13", 99);
+  await p.click("#groupPages");
+  await p.locator("#assignPages select").last().selectOption("1");
+  await p.click("#applyGroup");
+  await p.waitForFunction(() => !document.querySelector("main").inert);
+  assert.equal(await p.inputValue("#f-total"), "122.00");
+  await p.check("#confirm");
+  p.once("dialog", (d) => d.accept());
+  await p.click("#train");
+  assert.match(await p.innerText("#trainingHint"), /Layout saved/);
+  await spanning("OAK-14", 80);
+  assert.equal(await p.inputValue("#f-total"), "103.00");
+  assert.match(await p.innerText("#method"), /Saved layout/);
+  assert.equal(calls, 6);
+  console.log("Local-only grouping, teaching and re-use passed");
+  console.log(
+    "Trained from recorded Gemini review while previewing page 2. Changed two-page invoice read locally with fresh rows and totals. Duplicate held.",
+  );
   console.log(
     "Verified training, persistence, fresh values across two pages, zero API calls on match, different supplier fallback and deletion",
   );

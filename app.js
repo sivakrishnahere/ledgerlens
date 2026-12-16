@@ -1,3 +1,4 @@
+import { teachDocument, matchDocument, localPlan } from "./document-layout.js";
 import { trainLayout, matchLayout } from "./templates.js";
 import { compareReadings } from "./compare.js";
 import { classify } from "./gst.js";
@@ -377,7 +378,13 @@ function refreshLayouts() {
       name = node("div"),
       remove = node("button", "Remove");
     name.append(
-      node("b", t.vendor + " · " + t.currency),
+      node(
+        "b",
+        t.vendor +
+          " · " +
+          t.currency +
+          (t.document ? " · " + t.document.signatures.length + " pages" : ""),
+      ),
       node(
         "small",
         Object.keys(t.rules)
@@ -406,26 +413,67 @@ $("layouts").onclick = () => {
   $("library").showModal();
 };
 refreshLayouts();
-$("train").onclick = () => {
+async function documentTexts(file, result) {
+  const texts = [];
+  for (const [i, page] of result.pages.entries()) {
+    let text = page.raw;
+    if (text.trim().length < 35) {
+      busy(
+        "Reading page " + (i + 1) + " of " + result.pages.length + " locally…",
+      );
+      text =
+        result.pageNumber === i + 1
+          ? result.text
+          : (await read(file, false, i + 1)).text;
+    }
+    texts.push(text);
+  }
+  return texts;
+}
+$("train").onclick = async () => {
   try {
     if (!recorded && !$("confirm").checked)
       throw Error(
         "Verify the fields and rows, then tick the confirmation box first.",
       );
-    if (
-      current.documentRead?.pages.length > 1 ||
-      (current.documentRead &&
-        current.documentRead.pages[0] !== result.pageNumber)
-    )
-      throw Error(
-        "Teach one complete invoice on its own page. Return to the invoice page or use Gemini for invoices that span pages.",
-      );
-    const template = trainLayout(result.text, original, data);
+    const doc = current.documentRead;
+    const plan =
+      doc && doc.count > 1
+        ? {
+            groups: queue
+              .filter((e) => e.file === file && e.documentRead)
+              .sort((a, b) => a.documentRead.index - b.documentRead.index)
+              .map((e) => e.documentRead.pages),
+            otherPages: doc.otherPages,
+          }
+        : null;
+    const texts = plan ? await documentTexts(file, result) : null;
+    const learn = (verified) =>
+      plan
+        ? teachDocument(texts, plan, doc.index - 1, verified)
+        : trainLayout(result.text, original, verified);
+    let template;
+    try {
+      template = learn(data);
+    } catch (error) {
+      if (!error.localDraft) throw error;
+      if (
+        !confirm(
+          "The local reader uses different item descriptions. Check the following descriptions against the PDF. All row amounts and quantities agree. Use these local descriptions for layout training only?\n\n" +
+            error.localDraft.items
+              .map((r, i) => i + 1 + ". " + r[0])
+              .join("\n"),
+        )
+      )
+        return;
+      template = learn(error.localDraft);
+    }
     const list = savedLayouts();
     const previous = list.find(
       (t) =>
         t.vendor.toLowerCase() === template.vendor.toLowerCase() &&
         t.signature === template.signature &&
+        JSON.stringify(t.document) === JSON.stringify(template.document) &&
         t.currency === template.currency,
     );
     if (
@@ -433,6 +481,15 @@ $("train").onclick = () => {
         (previous ? "Update" : "Save") +
           " the layout for " +
           template.vendor +
+          (plan
+            ? " · " +
+              texts.length +
+              " pages · invoice pages " +
+              doc.pages.join(", ") +
+              ". Confirm the page groups. Supporting pages " +
+              (plan.otherPages.join(", ") || "none") +
+              ". Other invoices will be checked separately"
+            : "") +
           " in this browser? This stores the vendor, currency, heading pattern and field labels. Matching uploads will use local checks first.",
       )
     )
@@ -450,9 +507,148 @@ $("train").onclick = () => {
       ". Matching uploads will be checked locally.";
   } catch (err) {
     $("trainingHint").textContent = err.message;
+  } finally {
+    busy("");
+  }
+};
+async function tryDocument(file, sample, templates) {
+  const first = await read(file, false, 1);
+  if (
+    first.pages.length < 2 ||
+    !templates.some(
+      (t) => t.document?.signatures?.length === first.pages.length,
+    )
+  )
+    return null;
+  const texts = await documentTexts(file, first);
+  const plan = matchDocument(templates, texts);
+  if (!plan) return null;
+  return groupedEntries(file, sample, plan, texts);
+}
+async function groupedEntries(file, sample, plan, texts, manual = false) {
+  const entries = [];
+  for (const [i, { reading, pages, trained }] of plan.groups.entries()) {
+    const e = await inspect(file, false, pages[0], sample, false, pages);
+    if (e.original.referenceOnly) return null;
+    e.documentRead = {
+      pages,
+      otherPages: plan.otherPages,
+      count: texts.length,
+      index: i + 1,
+      total: plan.groups.length,
+    };
+    e.layout = trained ? reading.data.vendor : "";
+    e.groupedLocally = true;
+    if (e.original.block?.startsWith("Related credit"))
+      reading.block = e.original.block;
+    e.original = reading;
+    e.data = structuredClone(reading.data);
+    e.draft = structuredClone(e.data);
+    e.data.items.forEach((r, i) =>
+      itemSources.set(r, reading.sources.items[i]),
+    );
+    reading.warnings.unshift(
+      "All " +
+        texts.length +
+        " pages read locally · " +
+        (trained
+          ? "Saved layout"
+          : manual
+            ? "Manual grouping"
+            : "Separate local invoice") +
+        " · pages " +
+        pages.join(", ") +
+        ". Verify all rows and totals.",
+    );
+    if (plan.otherPages.length)
+      reading.warnings.push(
+        "Supporting pages " +
+          plan.otherPages.join(", ") +
+          ". Review them separately for credits or adjustments.",
+      );
+    entries.push(e);
+  }
+  return entries;
+}
+$("groupPages").onclick = () => {
+  $("groupError").textContent = "";
+  $("assignPages").replaceChildren();
+  let group = 0;
+  for (const [i, page] of result.pages.entries()) {
+    const note = /note/i.test(page.kind);
+    if (
+      !note &&
+      (!group ||
+        (page.kind !== "Continuation" &&
+          !/^\s*(?:page\s+)?[2-9]\d*\s+of\s+\d+\s*$/im.test(page.raw) &&
+          /invoice|supply/i.test(page.kind)))
+    )
+      group++;
+    const label = node(
+      "label",
+      "Page " + (i + 1) + " · " + page.kind + " " + page.total,
+    );
+    const select = node("select");
+    select.add(new Option("Supporting page", "0"));
+    for (let n = 1; n <= Math.min(12, result.pages.length); n++)
+      select.add(new Option("Invoice " + n, String(n)));
+    select.value = String(note ? 0 : Math.min(group, 12));
+    label.append(select);
+    $("assignPages").append(label);
+  }
+  $("grouping").showModal();
+};
+$("applyGroup").onclick = async () => {
+  if (
+    current.audit.length &&
+    !confirm("Replace this page draft and edits with grouped readings?")
+  )
+    return;
+  const map = new Map(),
+    otherPages = [];
+  [...$("assignPages").querySelectorAll("select")].forEach((el, i) => {
+    if (el.value === "0") otherPages.push(i + 1);
+    else {
+      if (!map.has(el.value)) map.set(el.value, []);
+      map.get(el.value).push(i + 1);
+    }
+  });
+  const dialog = $("grouping");
+  dialog.close();
+  busy("Reading grouped pages locally…");
+  try {
+    const texts = await documentTexts(file, result);
+    const plan = localPlan(texts, { groups: [...map.values()], otherPages });
+    const entries = await groupedEntries(
+      file,
+      current.sample,
+      plan,
+      texts,
+      true,
+    );
+    if (!entries)
+      throw Error(
+        "Start each group with an invoice page. Check supporting notes and continuation pages.",
+      );
+    const selected =
+      entries.find((e) => e.documentRead.pages.includes(result.pageNumber)) ||
+      entries[0];
+    queue.splice(queue.indexOf(current), 1, ...entries);
+    openEntry(selected);
+  } catch (error) {
+    $("groupError").textContent = error.message;
+    dialog.showModal();
+  } finally {
+    busy("");
   }
 };
 async function tryLayouts(file, sample, templates) {
+  if (templates.some((t) => t.document) && /\.pdf$/i.test(file.name)) {
+    const entries = await tryDocument(file, sample, templates);
+    if (entries) return entries;
+  }
+  templates = templates.filter((t) => !t.document);
+  if (!templates.length) return null;
   const entries = [];
   for (let n = 1; n <= 12; n++) {
     const e = await inspect(file, false, n, sample);
@@ -951,9 +1147,16 @@ function openEntry(e) {
   if (e.documentRead)
     $("method").textContent =
       "Gemini · full PDF (" + e.documentRead.count + " pages)";
+  if (e.groupedLocally) $("method").textContent = "Grouped locally";
   if (e.layout) $("method").textContent = "Saved layout · local";
+  $("groupPages").hidden =
+    recorded || !!e.documentRead || result.pages.length < 2;
   $("trainingHint").textContent =
-    "Verify this invoice to reuse its layout locally. One complete invoice per page.";
+    e.documentRead?.count > 1
+      ? "Teach the full PDF layout using invoice pages " +
+        e.documentRead.pages.join(", ") +
+        ". Verify the groups and all rows first."
+      : "Verify the invoice to reuse its layout locally.";
   $("train").disabled = !!original.referenceOnly;
   $("reason").value = e.reason;
   $("reviewTab").disabled = false;

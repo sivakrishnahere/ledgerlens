@@ -184,6 +184,7 @@
             >
               Enhance scan</button
             ><button id="ocr">Run OCR</button
+            ><button id="groupPages" hidden>Group pages locally</button
             ><button id="raw">View text</button>
           </div>
         </section>
@@ -257,6 +258,17 @@
     </p>
     <div id="changes"></div>
     <button class="primary" id="acceptAI" disabled>Apply selected</button>
+  </dialog>
+  <dialog id="grouping">
+    <form method="dialog"><button>Cancel</button></form>
+    <h2>Group pages locally</h2>
+    <p>
+      Choose the same invoice for pages that belong together. Give each separate
+      fee invoice its own number. Check every assignment before continuing.
+    </p>
+    <div id="assignPages"></div>
+    <p role="alert" id="groupError"></p>
+    <button class="primary" id="applyGroup">Read grouped invoices</button>
   </dialog>
   <dialog id="library">
     <form method="dialog"><button>Close</button></form>

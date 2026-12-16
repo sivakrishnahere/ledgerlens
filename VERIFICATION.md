@@ -112,3 +112,9 @@ Generated a synthetic four-page PDF in Chrome. The simulated Gemini endpoint rec
 ### Saved layout checks
 
 The browser test used a synthetic supplier with an unfamiliar Ticket code label. Confirmed the corrected invoice number, taught the layout and reloaded Chrome. A new two-page file with distinct IDs R-512 and R-513 and an amount of 95.00 on each page filled two drafts locally. The simulated provider call count stayed unchanged and no consent prompt appeared. A different supplier triggered the prompt. Declining made no call. Removed the saved layout. Unit tests also reject conflicting mappings, invalid sums, ambiguous matches and unverifiable corrections. These examples do not establish a real-world match rate.
+
+### Multi-page layout reuse
+
+A browser test trained from a recorded two-page draft while the second page was visible, then reloaded the app. A changed invoice with a new ID and a different second row produced the new total of 98.00. The simulated Gemini request count did not increase. Re-uploading the original raised the duplicate warning. Another browser test grouped both pages locally, taught the layout and checked a fresh total of 103.00 without a cloud request.
+
+Separately tested local grouping, saving, reloading and replay on three private retail PDFs with two, three and eight pages. The eight invoice totals matched the earlier checks. These files stayed on the device and are not shipped. Replay checks repeatability. Changed synthetic invoices test fresh extraction. Neither test guarantees accuracy on other layouts.

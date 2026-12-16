@@ -791,3 +791,26 @@ dialog pre {
   display: block;
   margin-top: 4px;
 }
+
+#grouping {
+  width: min(560px, 94vw);
+  line-height: 1.55;
+}
+#assignPages label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid #dfe5ea;
+}
+#assignPages select {
+  width: auto;
+  max-width: 50%;
+}
+#groupError {
+  color: #9b382b;
+}
+#pager ~ .foot {
+  flex-wrap: wrap;
+}

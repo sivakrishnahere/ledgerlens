@@ -143,7 +143,7 @@ export function serverFor(apiKey, send = fetch) {
         const file = await readFile(new URL("./dist" + name, import.meta.url));
         res.writeHead(200, { "Content-Type": type });
         res.end(
-          name === "/index.html"
+          name === "/index.html" && apiKey
             ? file
                 .toString()
                 .replace(
@@ -261,9 +261,10 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  const key = process.env.GEMINI_API_KEY?.trim();
+  const local = process.argv.includes("--local");
+  const key = local ? "" : process.env.GEMINI_API_KEY?.trim();
   delete process.env.GEMINI_API_KEY;
-  if (!key) {
+  if (!key && !local) {
     console.error(
       "Use Start LedgerLens.cmd or set GEMINI_API_KEY for this process.",
     );
