@@ -92,7 +92,7 @@ The static GitHub Pages demo does not have an API key or a Gemini backend. The o
 
 On Windows with Node 22.12 or newer, run npm ci and npm run build from a fresh source checkout. Then double-click **Start LedgerLens.cmd**. The prebuilt Windows package already contains dist and skips both npm steps. Enter a key at the hidden local prompt. Keep the terminal open while using the app. The launcher does not write the key to a file. It passes the key through the local process environment. Close the window to stop the server. Alternatively set GEMINI_API_KEY in a trusted server environment and run npm run gemini. GEMINI_MODEL overrides the default gemini-3.1-flash-lite.
 
-The launcher defaults to **Gemini · full PDF (ask first)**. Approve the file prompt to send the original PDF in one request to Google, including all pages, metadata and hidden text. The app checks the page count before sending. Startup examples do not call Google. Cancel or select **Local only** for page-by-page review. Images and manual page requests use JPEG.
+The launcher defaults to **Saved layouts first**. Choose **Gemini · full PDF (ask first)** to bypass template matching. Approve the file prompt to send the original PDF in one request to Google, including all pages, metadata and hidden text. The app checks the page count before sending. Startup examples do not call Google. Cancel or select **Local only** for page-by-page review. Images and manual page requests use JPEG.
 
 The form opens after the response. Gemini groups continuation pages, extracts the rows and final totals, and returns separate invoices as separate queue entries. Use the document selector to switch invoices. Review page previews the original without replacing the draft. Reset edits restores that draft. The full-PDF mode disables single-page retries to avoid replacing the combined data. Re-upload to run again.
 
@@ -103,3 +103,13 @@ Only send synthetic or properly redacted documents. Google says not to send sens
 For manual retries, select only suggestions you verified. Choosing line items replaces the whole grid. The form still checks arithmetic and duplicate history. A source line may refer to the original extraction. Changes are noted in the review history. No model can guarantee accuracy. This local service has no hosted-user authentication or billing controls. Do not expose it on the public internet.
 
 Run node gemini-check.mjs after building to test the local workflow with a simulated provider. No personal API key is needed for this test.
+
+
+## Teaching a recurring invoice layout
+
+1. Open a complete invoice. Correct the fields and check every line against the source. Tick the confirmation box and select **Teach this layout**. Saving a layout does not record the invoice.
+2. LedgerLens learns an ordered pattern of headings and unique field labels such as “Ticket code”. It tests the rules against the reviewed invoice before saving. The layout library stores the supplier, currency, label rules, heading pattern and an ID in this browser. It does not store a sample PDF or copy old amounts. Recorded review history is separate.
+3. Leave **Saved layouts first** selected. LedgerLens reads fresh values and rows locally, checks the supplier, currency, headings and arithmetic, then presents the draft for human review. A successful match makes zero Gemini requests. The same duplicate checks apply. **Saved layouts** lets you inspect or remove templates. Teaching the same supplier, currency and heading pattern again updates the template.
+4. On a miss, the Gemini launcher asks before sending anything. Select **Local only** to avoid automatic cloud prompts. A PDF bundle qualifies only when each page contains a complete, distinct, matching invoice and there are at most 12 pages. Invoices spanning multiple pages, uncertain OCR, unfamiliar columns or changed headings may still require Gemini or manual review.
+
+This is rule-based template learning. It does not fine-tune Gemini. Line items must be reproducible by the existing local table reader. A template can miss a valid layout or misread a document that balances. Cost savings depend on the match rate and the provider plan.

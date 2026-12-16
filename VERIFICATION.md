@@ -107,3 +107,8 @@ The browser check in gemini-check.mjs uses an injected provider response, not a 
 ### Whole PDF mode
 
 Generated a synthetic four-page PDF in Chrome. The simulated Gemini endpoint received the exact PDF bytes once. Pages 1 and 2 produced one invoice with a total of 60.00. Page 3 produced a separate invoice for 20.00. Page 4 appeared in the excluded page warning. Previewing page 2 preserved a vendor edit without another request. Omitting page 4 from the simulated response held the review. No private invoices or real provider keys were used in this integration test.
+
+
+### Saved layout checks
+
+The browser test used a synthetic supplier with an unfamiliar Ticket code label. Confirmed the corrected invoice number, taught the layout and reloaded Chrome. A new two-page file with distinct IDs R-512 and R-513 and an amount of 95.00 on each page filled two drafts locally. The simulated provider call count stayed unchanged and no consent prompt appeared. A different supplier triggered the prompt. Declining made no call. Removed the saved layout. Unit tests also reject conflicting mappings, invalid sums, ambiguous matches and unverifiable corrections. These examples do not establish a real-world match rate.

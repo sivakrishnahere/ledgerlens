@@ -1,3 +1,4 @@
+import { trainLayout, matchLayout } from "./templates.js";
 import { compareReadings } from "./compare.js";
 import { classify } from "./gst.js";
 import { read, pdfCount } from "./read.js";
@@ -255,7 +256,7 @@ $("export").onchange = async (e) => {
 $("help").onclick = () =>
   show(
     "Using LedgerLens",
-    "Choose up to 12 documents. The queue clears on reload. If you approve Gemini, the whole PDF or image goes to Google. Your first upload replaces the sample queue. Open a row to inspect it. Gemini groups pages into separate invoices. Check the page assignments and use the document selector to switch invoices. Local mode reviews one page at a time.\n\nReady means automated checks passed. Compare all fields with the original. Duplicate holds use earlier queue entries and local reviews only. No payments are made.\n\nSelect a field to highlight the corresponding line when available. Run OCR to compare readings or Enhance scan to retry in high contrast. The original image stays untouched.\n\nExports use the current queue filters. Recorded review details and correction logs remain in this browser until site data is cleared. Use synthetic documents for demonstrations.",
+    "Choose up to 12 documents. The queue clears on reload. If you approve Gemini, the whole PDF or image goes to Google. Your first upload replaces the sample queue. Open a row to inspect it. Saved layouts first checks each page locally. A miss prompts for Gemini when available. Gemini groups pages into separate invoices. Check the page assignments and use the document selector to switch invoices. Local mode reviews one page at a time.\n\nReady means automated checks passed. Compare all fields with the original. Duplicate holds use earlier queue entries and local reviews only. No payments are made.\n\nSelect a field to highlight the corresponding line when available. Run OCR to compare readings or Enhance scan to retry in high contrast. The original image stays untouched.\n\nExports use the current queue filters. Recorded review details and correction logs remain in this browser until site data is cleared. Use synthetic documents for demonstrations.",
   );
 $("home").onclick = $("back").onclick = () => page(false);
 $("reviewTab").onclick = () =>
@@ -344,11 +345,159 @@ async function batch(inputs, initial = false) {
     busy("");
   }
 }
+const storageKey = "ledgerlens-layouts-v1";
+function savedLayouts() {
+  try {
+    const entries = JSON.parse(localStorage.getItem(storageKey) || "[]");
+    return Array.isArray(entries)
+      ? entries.filter(
+          (t) =>
+            typeof t?.vendor === "string" &&
+            t.rules &&
+            typeof t.signature === "string",
+        )
+      : [];
+  } catch {
+    return [];
+  }
+}
+function refreshLayouts() {
+  const list = savedLayouts();
+  $("layouts").textContent = "Saved layouts · " + list.length;
+  $("templates").replaceChildren();
+  if (!list.length)
+    $("templates").append(
+      node(
+        "p",
+        "Open a reviewed invoice, check the confirmation box and select Teach this layout.",
+      ),
+    );
+  list.forEach((t) => {
+    const row = node("div"),
+      name = node("div"),
+      remove = node("button", "Remove");
+    name.append(
+      node("b", t.vendor + " · " + t.currency),
+      node(
+        "small",
+        Object.keys(t.rules)
+          .map((k) => labels[k])
+          .join(" · ") || "Standard local fields",
+      ),
+    );
+    remove.onclick = () => {
+      if (!confirm("Remove the saved layout for " + t.vendor + "?")) return;
+      try {
+        localStorage.setItem(
+          storageKey,
+          JSON.stringify(savedLayouts().filter((x) => x.id !== t.id)),
+        );
+        refreshLayouts();
+      } catch {
+        notify("Could not update local storage.");
+      }
+    };
+    row.append(name, remove);
+    $("templates").append(row);
+  });
+}
+$("layouts").onclick = () => {
+  refreshLayouts();
+  $("library").showModal();
+};
+refreshLayouts();
+$("train").onclick = () => {
+  try {
+    if (!recorded && !$("confirm").checked)
+      throw Error(
+        "Verify the fields and rows, then tick the confirmation box first.",
+      );
+    if (
+      current.documentRead?.pages.length > 1 ||
+      (current.documentRead &&
+        current.documentRead.pages[0] !== result.pageNumber)
+    )
+      throw Error(
+        "Teach one complete invoice on its own page. Return to the invoice page or use Gemini for invoices that span pages.",
+      );
+    const template = trainLayout(result.text, original, data);
+    const list = savedLayouts();
+    const previous = list.find(
+      (t) =>
+        t.vendor.toLowerCase() === template.vendor.toLowerCase() &&
+        t.signature === template.signature &&
+        t.currency === template.currency,
+    );
+    if (
+      !confirm(
+        (previous ? "Update" : "Save") +
+          " the layout for " +
+          template.vendor +
+          " in this browser? This stores the vendor, currency, heading pattern and field labels. Matching uploads will use local checks first.",
+      )
+    )
+      return;
+    template.id = previous?.id || crypto.randomUUID();
+    localStorage.setItem(
+      storageKey,
+      JSON.stringify([...list.filter((t) => t.id !== template.id), template]),
+    );
+    if (cloudEnabled && $("reader").value === "ai") $("reader").value = "auto";
+    refreshLayouts();
+    $("trainingHint").textContent =
+      "Layout saved for " +
+      template.vendor +
+      ". Matching uploads will be checked locally.";
+  } catch (err) {
+    $("trainingHint").textContent = err.message;
+  }
+};
+async function tryLayouts(file, sample, templates) {
+  const entries = [];
+  for (let n = 1; n <= 12; n++) {
+    const e = await inspect(file, false, n, sample);
+    const count = e.result.pages.length || 1;
+    if (count > 12 || e.original.referenceOnly) return null;
+    const match = matchLayout(templates, e.result.text, e.original);
+    if (!match) return null;
+    e.original = match.reading;
+    e.data = structuredClone(e.original.data);
+    e.data.items.forEach((r, i) =>
+      itemSources.set(r, e.original.sources.items[i]),
+    );
+    e.layout = match.template.vendor;
+    e.original.warnings.unshift(
+      "Saved layout · " +
+        e.layout +
+        ". Read locally without Gemini. Verify all fields and rows.",
+    );
+    if (count > 1) {
+      if (entries.some((prev) => key(prev.data) === key(e.data))) return null;
+      e.documentRead = {
+        pages: [n],
+        count,
+        index: n,
+        total: count,
+        otherPages: [],
+      };
+      e.draft = structuredClone(e.data);
+    }
+    entries.push(e);
+    if (n === count) return entries;
+  }
+  return null;
+}
 async function readUpload(file, sample, ask) {
+  const templates = savedLayouts();
+  if (ask && templates.length && $("reader").value !== "ai") {
+    busy("Checking saved layouts on this device…");
+    const matches = await tryLayouts(file, sample, templates);
+    if (matches) return matches;
+  }
   if (
     !ask ||
     !cloudEnabled ||
-    $("reader").value !== "ai" ||
+    $("reader").value === "local" ||
     !/\.pdf$/i.test(file.name)
   )
     return [await inspect(file, false, 0, sample, ask)];
@@ -448,7 +597,7 @@ async function inspect(file, force, selected, sample, ask = false, group) {
       ask &&
       !/\.pdf$/i.test(file.name) &&
       cloudEnabled &&
-      $("reader").value === "ai" &&
+      $("reader").value !== "local" &&
       !/note|continuation/i.test(kindAtUpload) &&
       !/^\s*[2-9]\d* of \d+\s*$/im.test(result.text) &&
       consent(file, result)
@@ -728,6 +877,7 @@ $("download").onclick = () => {
     original: original.data,
     issues: recorded ? [] : issues,
     warnings: original.warnings,
+    savedLayout: current.layout,
     geminiEdits: !!current.aiEdited,
     geminiComparison: current.aiRead,
     sourceLines: original.sources,
@@ -801,6 +951,10 @@ function openEntry(e) {
   if (e.documentRead)
     $("method").textContent =
       "Gemini · full PDF (" + e.documentRead.count + " pages)";
+  if (e.layout) $("method").textContent = "Saved layout · local";
+  $("trainingHint").textContent =
+    "Verify this invoice to reuse its layout locally. One complete invoice per page.";
+  $("train").disabled = !!original.referenceOnly;
   $("reason").value = e.reason;
   $("reviewTab").disabled = false;
   page(true);

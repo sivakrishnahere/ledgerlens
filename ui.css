@@ -762,3 +762,32 @@ dialog pre {
 .title {
   flex-wrap: wrap;
 }
+
+#train {
+  width: 100%;
+  background: #e3f7f1;
+  color: #075d50;
+  border-color: #aadccf;
+}
+#trainingHint {
+  display: block;
+  margin: 8px 0 16px;
+  line-height: 1.5;
+}
+#library {
+  width: min(540px, 92vw);
+  line-height: 1.55;
+}
+#templates > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid #dfe5ea;
+  padding: 14px 0;
+  overflow-wrap: anywhere;
+}
+#templates small {
+  display: block;
+  margin-top: 4px;
+}

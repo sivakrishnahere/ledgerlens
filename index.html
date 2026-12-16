@@ -42,7 +42,9 @@
           >Track exceptions and review invoices before recording.</small
         >
       </div>
+      <button id="layouts">Saved layouts</button>
       <select id="reader" aria-label="Extraction mode" hidden>
+        <option value="auto">Saved layouts first</option>
         <option value="ai">Gemini · full PDF (ask first)</option>
         <option value="local">Local only</option>
       </select>
@@ -214,6 +216,10 @@
               ><input type="checkbox" id="confirm" /> I checked all fields and
               rows against the original.</label
             >
+            <button id="train" type="button">Teach this layout</button>
+            <small class="note" id="trainingHint"
+              >Check the invoice first. Matching uploads can skip Gemini.</small
+            >
             <div class="row">
               <button id="download">Export JSON</button>
               <div class="grow"></div>
@@ -251,6 +257,15 @@
     </p>
     <div id="changes"></div>
     <button class="primary" id="acceptAI" disabled>Apply selected</button>
+  </dialog>
+  <dialog id="library">
+    <form method="dialog"><button>Close</button></form>
+    <h2>Saved layouts</h2>
+    <p>
+      Saved on this browser only. Each layout keeps the supplier name, currency,
+      headings and field labels. Matching uploads still need your review.
+    </p>
+    <div id="templates"></div>
   </dialog>
   <script type="module" src="./app.js"></script>
 </html>

@@ -105,7 +105,7 @@ try {
   };
   await p.reload();
   await p.waitForSelector("#entries tr");
-  assert.equal(await p.inputValue("#reader"), "ai");
+  assert.equal(await p.inputValue("#reader"), "auto");
   p.once("dialog", (d) => d.dismiss());
   await upload("1.pdf");
   assert.equal(calls, 2);
@@ -173,6 +173,73 @@ try {
   await uploadBundle();
   assert.equal(calls, 5);
   assert.match(await p.innerText("#status"), /Full PDF unverified/);
+  const synthetic = await b.newPage();
+  async function teachFile(ids, company = "River Supply", amount = "37.00") {
+    await synthetic.setContent(
+      ids
+        .map(
+          (id) =>
+            '<section style="break-after: page">' +
+            [
+              "Vendor: " + company,
+              "Ticket code: " + id,
+              "Issue date: 2026-05-22",
+              "Due date: 2026-06-23",
+              "Currency: USD",
+              "Description Qty Price Amount",
+              "Desk lamp 1 $" + amount + " $" + amount,
+              "Subtotal $" + amount,
+              "Tax $0.00",
+              "Total $" + amount,
+            ].join("<br>") +
+            "</section>",
+        )
+        .join(""),
+    );
+    await p.setInputFiles("#file", {
+      name: "office.pdf",
+      mimeType: "application/pdf",
+      buffer: await synthetic.pdf(),
+    });
+    await p.waitForFunction(() => !document.querySelector("main").inert);
+  }
+  await p.selectOption("#reader", "local");
+  await teachFile(["R-511"]);
+  await p.fill("#f-number", "R-511");
+  await p.click("#train");
+  assert.match(await p.innerText("#trainingHint"), /confirmation/);
+  await p.check("#confirm");
+  p.once("dialog", (d) => d.accept());
+  await p.click("#train");
+  assert.match(await p.innerText("#trainingHint"), /Layout saved/);
+  await p.reload();
+  await p.waitForSelector("#entries tr");
+  let prompts = 0;
+  const decline = (d) => {
+    prompts++;
+    return d.dismiss();
+  };
+  p.on("dialog", decline);
+  await teachFile(["R-512", "R-513"], "River Supply", "95.00");
+  assert.equal(prompts, 0);
+  assert.equal(await p.inputValue("#f-number"), "R-512");
+  assert.equal(await p.inputValue("#f-total"), "95.00");
+  assert.match(await p.innerText("#method"), /Saved layout/);
+  assert.equal(await p.locator("#choose option").count(), 2);
+  await p.selectOption("#choose", "1");
+  assert.equal(await p.inputValue("#f-number"), "R-513");
+  assert.equal(await p.isChecked("#confirm"), false);
+  await teachFile(["R-514"], "Different Supply");
+  assert.equal(prompts, 1);
+  p.off("dialog", decline);
+  await p.click("#layouts");
+  p.once("dialog", (d) => d.accept());
+  await p.click("#templates button");
+  assert.match(await p.innerText("#layouts"), /0/);
+  assert.equal(calls, 5);
+  console.log(
+    "Verified training, persistence, fresh values across two pages, zero API calls on match, different supplier fallback and deletion",
+  );
   console.log(
     "Full PDF sent once, page groups, retained edits, separate invoices and incomplete coverage rejection passed",
   );
