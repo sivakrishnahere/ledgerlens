@@ -1,32 +1,37 @@
 import { Buffer } from "node:buffer";
 import { generate, parseResponse } from "./gemini-core.mjs";
-export const limits = { perIP: 3, daily: 20, gap: 10, bytes: 4194304 };
+export const limits = { hourly: 20, gap: 10, bytes: 4194304 };
+const hour = 3600000;
 export function reserve(state, client, now) {
-  const day = Math.floor(now / 86400000);
-  const current = state?.day === day ? state : { day, total: 0, clients: {} };
-  const used = current.clients[client] || { count: 0 };
-  const reset = Math.ceil(((day + 1) * 86400000 - now) / 1000);
-  if (current.total >= limits.daily || used.count >= limits.perIP)
+  // Only the latest 20 accepted requests can affect the rolling window.
+  const current = (state?.events ?? []).filter((e) => now - e.time < hour);
+  const last = current.findLast((e) => e.client === client);
+  const gap = last
+    ? Math.ceil((last.time + limits.gap * 1000 - now) / 1000)
+    : 0;
+  const remaining = limits.hourly - current.length;
+  if (remaining <= 0) {
+    const retry = Math.max(
+      gap,
+      Math.ceil((current[0].time + hour - now) / 1000),
+    );
     return {
-      retry: reset,
+      retry,
+      remaining: 0,
       error:
-        "Daily Gemini limit reached. Resets at midnight UTC. Local processing is still available.",
+        "Hourly Gemini limit reached. Try again in " +
+        retry +
+        " seconds. Local processing is still available.",
     };
-  const wait = limits.gap - Math.floor((now - used.last) / 1000);
-  if (wait > 0)
+  }
+  if (gap > 0)
     return {
-      retry: wait,
-      error: "Please wait " + wait + " seconds before using Gemini again.",
+      retry: gap,
+      remaining,
+      error: "Please wait " + gap + " seconds before using Gemini again.",
     };
-  current.clients[client] = { count: used.count + 1, last: now };
-  current.total++;
-  return {
-    current,
-    remaining: Math.min(
-      limits.perIP - used.count - 1,
-      limits.daily - current.total,
-    ),
-  };
+  current.push({ time: now, client });
+  return { current: { events: current }, remaining: remaining - 1 };
 }
 export class InvoiceQuota {
   constructor(ctx) {
@@ -35,12 +40,10 @@ export class InvoiceQuota {
   async fetch(request) {
     const client = await request.text();
     const result = await this.storage.transaction(async (tx) => {
-      const { current, ...result } = reserve(
-        await tx.get("daily"),
-        client,
-        Date.now(),
-      );
-      if (current) await tx.put("daily", current);
+      const previous = await tx.get("usage");
+      if (!previous) await tx.delete("daily");
+      const { current, ...result } = reserve(previous, client, Date.now());
+      if (current) await tx.put("usage", current);
       return result;
     });
     return Response.json(result);
@@ -58,7 +61,7 @@ async function clientID(ip, key) {
   const signature = await crypto.subtle.sign(
     "HMAC",
     signing,
-    encoder.encode(Math.floor(Date.now() / 86400000) + "|" + ip),
+    encoder.encode("ledgerlens-throttle|" + ip),
   );
   return Buffer.from(signature).toString("hex");
 }
@@ -132,6 +135,7 @@ export async function handle(req, env, send = fetch) {
     );
     if (!response.ok)
       return json(502, {
+        remaining: usage.remaining,
         error:
           response.status === 429
             ? "Gemini provider quota reached."

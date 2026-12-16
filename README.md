@@ -1,6 +1,6 @@
 # The Invoice That Almost Got Paid: Siva Krishna Adimulam
 
-[Open LedgerLens](https://sivakrishnahere.github.io/ledgerlens/?v=7) · [Watch the walkthrough](https://sivakrishnahere.github.io/ledgerlens/demo.mp4) · [Verification log](VERIFICATION.md) · [Questions & Assumptions](QUESTIONS.md)
+[Open LedgerLens](https://sivakrishnahere.github.io/ledgerlens/?v=8) · [Watch the walkthrough](https://sivakrishnahere.github.io/ledgerlens/demo.mp4) · [Verification log](VERIFICATION.md) · [Questions & Assumptions](QUESTIONS.md)
 
 ## The problem, in my words
 
@@ -26,7 +26,7 @@ The brief confirms that staff receive PDFs and scans, retype invoices, and have 
 
 | Mode | How to start | Where files go |
 |---|---|---|
-| Hosted demo | [Open LedgerLens](https://sivakrishnahere.github.io/ledgerlens/?v=7) | Local checks in the browser. Approved Gemini requests use the configured Cloudflare Worker. |
+| Hosted demo | [Open LedgerLens](https://sivakrishnahere.github.io/ledgerlens/?v=8) | Local checks in the browser. Approved Gemini requests use the configured Cloudflare Worker. |
 | Windows, local only | Build the app and run **Start LedgerLens.cmd**. Press Enter at the key prompt. | Stays on your computer |
 | Optional Gemini | Use the same launcher and enter your key privately | Google receives the whole PDF or page image only after approval |
 
@@ -52,9 +52,9 @@ On the hosted site, a status request checks service availability without uploadi
 
 ### Hosted Gemini usage limits
 
-The demo uses `https://ledgerlens-invoices.sivakrishnahere.workers.dev`. The [Worker](worker.mjs) permits **3 attempts per IP address and 20 sitewide per UTC day**, with at least **10 seconds** between attempts from the same IP. The hosted upload limit is **4 MiB** and the app supports up to 40 PDF pages. Each response is capped at 8,192 output tokens. The Windows launcher uses its own key and is separate from the shared demo quota.
+The demo uses `https://ledgerlens-invoices.sivakrishnahere.workers.dev`. The [Worker](worker.mjs) permits **20 attempts sitewide in any rolling 60 minutes**, with at least **10 seconds** between attempts from the same IP. The hosted upload limit is **4 MiB** and the app supports up to 40 PDF pages. Each response is capped at 8,192 output tokens. The Windows launcher uses its own key and is separate from the shared demo quota.
 
-The [Durable Object](https://developers.cloudflare.com/durable-objects/get-started/) reserves a slot before calling Google. Provider failures consume a slot. Concurrent requests use the same transactional counter. A missing counter stops the request. A shared office IP shares the same allowance. The app stores daily counts, timestamps and keyed daily IP hashes in the counter. The next day's first reservation replaces that state. Invoice bytes and model output are processed in memory. Cloudflare and Google may process request data under their respective terms. Origin checks control browser access. This is a public demo with no clerk authentication. Quotas limit requests and cannot guarantee a particular bill.
+The [Durable Object](https://developers.cloudflare.com/durable-objects/get-started/) reserves a slot before calling Google. Provider failures consume a slot. Concurrent requests use the same transactional counter. A missing counter stops the request. One IP can use the full allowance when no one else is using it. Each request frees its slot after 60 minutes. The counter keeps at most 20 timestamps and keyed IP hashes, dropping expired entries on the next successful reservation. Invoice bytes and model output are processed in memory. Cloudflare and Google may process request data under their respective terms. Origin checks control browser access. This is a public demo with no clerk authentication. Quotas limit requests and cannot guarantee a particular bill.
 
 ### Deploy the Worker
 

@@ -24,7 +24,11 @@ function makeEnv() {
   const obj = new InvoiceQuota({
     storage: {
       transaction: (fn) =>
-        fn({ get: () => structuredClone(state), put: (_, v) => (state = v) }),
+        fn({
+          delete: () => {},
+          get: () => structuredClone(state),
+          put: (_, v) => (state = v),
+        }),
     },
   });
   return {
@@ -36,17 +40,29 @@ function makeEnv() {
     },
   };
 }
-test("worker limits per client, all clients and resets at UTC midnight", () => {
-  let value = reserve(null, "a", 0);
-  assert.equal(value.remaining, 2);
-  assert.equal(reserve(value.current, "a", 1000).retry, 9);
-  for (let i = 1; i <= 2; i++) value = reserve(value.current, "a", 10000 * i);
-  assert.ok(reserve(value.current, "a", 35000).retry);
-  for (let i = 0; i < 17; i++)
-    value = reserve(value.current, "other" + i, 40000);
-  assert.equal(value.remaining, 0);
-  assert.ok(reserve(value.current, "new", 50000).retry);
-  assert.equal(reserve(value.current, "new", 86400000).remaining, 2);
+test("one IP can make 20 requests per rolling hour, even across UTC midnight", () => {
+  const start = 86400000 - 90000;
+  let r = reserve(null, "a", start);
+  assert.equal(r.remaining, 19);
+  assert.equal(reserve(r.current, "a", start + 1000).retry, 9);
+  for (let i = 1; i < 20; i++) {
+    r = reserve(r.current, "a", start + i * 10000);
+    assert.equal(r.remaining, 19 - i);
+  }
+  const blocked = reserve(r.current, "a", start + 200000);
+  assert.equal(blocked.retry, 3400);
+  assert.equal(blocked.remaining, 0);
+  assert.equal(reserve(r.current, "b", start + 3599999).retry, 1);
+  const next = reserve(r.current, "b", start + 3600000);
+  assert.equal(next.remaining, 0);
+  assert.equal(reserve(next.current, "c", start + 3600001).retry, 10);
+  assert.equal(reserve(next.current, "a", start + 7200000).remaining, 19);
+});
+test("old daily cap does not block the new limit and multiple IPs share 20", () => {
+  let r = reserve({ day: 0, total: 20, clients: {} }, "a", 0);
+  assert.equal(r.remaining, 19);
+  for (let i = 1; i < 20; i++) r = reserve(r.current, "client" + i, 0);
+  assert.equal(reserve(r.current, "different", 1).retry, 3600);
 });
 test("wrong origins, size, file type, missing key and missing quota fail closed", async () => {
   const env = makeEnv();
@@ -128,7 +144,7 @@ test("CORS status, consented PDF and second request blocked before provider", as
   const ok = await handle(request(), env, fake);
   assert.equal(ok.status, 200);
   const out = await ok.json();
-  assert.equal(out.remaining, 2);
+  assert.equal(out.remaining, 19);
   assert.equal(out.result.invoices[0].result.number, "A");
   assert(!JSON.stringify(out).includes(env.GEMINI_API_KEY));
   assert.equal((await handle(request(), env, fake)).status, 429);

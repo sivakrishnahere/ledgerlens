@@ -1478,10 +1478,10 @@ function showMode() {
     ? "Checking Gemini availability…"
     : cloudEnabled
       ? hosted
-        ? "Cloudflare forwards approved files to Gemini. Limit 3 requests per IP and 20 sitewide per UTC day, 10 seconds apart, 4 MiB per file." +
+        ? "Cloudflare forwards approved files to Gemini. Limit 20 requests per rolling hour across the site, 10 seconds apart per IP, 4 MiB per file." +
           (remaining === undefined
             ? ""
-            : " Up to " + remaining + " requests left today.")
+            : " Remaining after last request: " + remaining + ".")
         : "Gemini is available through your local server."
       : "Gemini is unavailable. Files will be read locally.";
   $("modeNote").textContent =
