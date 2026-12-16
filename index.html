@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
-<script type="module" crossorigin src="./assets/index-C2sWtgpe.js"></script>
-<link rel="stylesheet" crossorigin href="./assets/index-Dsmkjt2J.css">
+<script type="module" crossorigin src="./assets/index-CnssJj_H.js"></script>
+<link rel="stylesheet" crossorigin href="./assets/index-X8O1WywN.css">
 
   <meta charset="utf-8" /><meta
     name="viewport"
@@ -44,11 +44,14 @@
         >
       </div>
       <button id="layouts">Saved layouts</button>
-      <select id="reader" aria-label="Extraction mode" hidden>
-        <option value="auto">Saved layouts first</option>
-        <option value="ai">Gemini · full PDF (ask first)</option>
-        <option value="local">Local only</option>
-      </select>
+      <div class="modePicker">
+        <label for="reader">Extraction mode</label>
+        <select id="reader" aria-describedby="modeNote">
+          <option value="auto">Smart mode</option>
+          <option value="ai">Gemini AI</option>
+          <option value="local">Local only</option>
+        </select>
+      </div>
       <select aria-label="Load a sample" id="samples">
         <option value="">Try a sample</option>
         <option value="1.pdf">Office supplies</option>
@@ -74,6 +77,8 @@
         <i data-lucide="upload"></i> Upload invoices
       </button>
     </div>
+    <div id="modeNote" role="status"></div>
+
     <div id="message" role="alert" hidden></div>
     <div id="busy" role="status" hidden></div>
     <div id="overview">
