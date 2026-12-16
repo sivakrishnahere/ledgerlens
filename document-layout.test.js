@@ -1,3 +1,4 @@
+import { trainLayout } from "./templates.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -176,4 +177,49 @@ test("existing three-page templates and two taught lengths can match four pages"
   delete legacy.document.flexible;
   assert.ok(matchDocument([legacy], varying(4)));
   assert.ok(matchDocument([three, learn(5)], varying(4)));
+});
+
+function onePageTemplate() {
+  const { text, reading } = combinePages(texts, [1, 2]);
+  return trainLayout(text, reading, verified);
+}
+test("one-page template reads five pages, including new item names", () => {
+  const pages = varying(5, "INV-900");
+  pages[2] = pages[2].replace("Notebook", "Tax handbook");
+  const match = matchDocument([onePageTemplate()], pages);
+  assert.deepEqual(match.groups[0].pages, [1, 2, 3, 4, 5]);
+  const d = match.groups[0].reading.data;
+  assert.equal(d.items.length, 5);
+  assert.equal(d.items[2][0], "Tax handbook");
+  assert.equal(d.number, "INV-900");
+  assert.equal(d.total, "93.00");
+});
+test("existing single-page layout works with repeated table headings and no IDs on continuations", () => {
+  const tpl = onePageTemplate();
+  delete tpl.headings;
+  const pages = varying(5).map((p, i) =>
+    i ? p.replace("Invoice #: INV-100\n", "") : p,
+  );
+  assert.equal(
+    matchDocument([tpl], pages).groups[0].reading.data.items.length,
+    5,
+  );
+});
+test("single-page rule refuses a mixed bundle or inconsistent sequence", () => {
+  const tpl = onePageTemplate();
+  const pages = varying(5);
+  for (const [i, from, to] of [
+    [1, "INV-100", "OTHER-2"],
+    [3, "4 of 5", "3 of 5"],
+    [2, "Notebook", "Credit Note"],
+    [1, "Qty Price", "Price Qty"],
+    [4, "93.00", "98.00"],
+    [2, "Notebook 1 $10.00 $10.00", ""],
+    [1, "Notebook", "Total: $10.00\nNotebook"],
+  ]) {
+    const bad = [...pages];
+    bad[i] = bad[i].replace(from, to);
+    assert.equal(matchDocument([tpl], bad), null);
+  }
+  assert.equal(matchDocument([tpl], [...pages, ...pages]), null);
 });

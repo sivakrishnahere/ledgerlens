@@ -414,6 +414,43 @@ try {
   console.log(
     "Taught 3 pages and read all 5 pages after reload with zero Gemini prompts or calls",
   );
+  // Clear all learned multi-page groups so only a one-page sample can match.
+  p.off("dialog", decline);
+  await p.click("#layouts");
+  while (await p.locator("#templates button").count()) {
+    p.once("dialog", (d) => d.accept());
+    await p.locator("#templates button").first().click();
+  }
+  await p.click("#library form button");
+  await p.selectOption("#reader", "local");
+  await flexible(1, "SINGLE-1");
+  await p.check("#confirm");
+  p.once("dialog", (d) => d.accept());
+  await p.click("#train");
+  assert.match(await p.innerText("#trainingHint"), /Layout saved/);
+  await p.reload();
+  await p.waitForSelector("#entries tr");
+  assert.equal(await p.inputValue("#reader"), "auto");
+  p.on("dialog", decline);
+  await flexible(5, "SINGLE-5");
+  assert.equal(prompts, prior);
+  assert.equal(calls, 6);
+  assert.match(
+    await p.innerText("#status"),
+    /single-page layout across 5 pages/,
+  );
+  assert.equal(await p.inputValue("#f-number"), "SINGLE-5");
+  assert.equal(await p.inputValue("#f-total"), "52.00");
+  assert.equal(await p.locator("#items input").count(), 20);
+  assert.equal(await p.locator("#choose option").count(), 1);
+  assert.equal(await p.isChecked("#confirm"), false);
+  await p.selectOption("#pages", "5");
+  await p.waitForFunction(() => !document.querySelector("main").inert);
+  assert.equal(await p.inputValue("#f-total"), "52.00");
+  assert.equal(calls, 6);
+  console.log(
+    "One page taught, five read locally after reload without Gemini prompts or calls",
+  );
   console.log("Local-only grouping, teaching and re-use passed");
   console.log(
     "Trained from recorded Gemini review while previewing page 2. Changed two-page invoice read locally with fresh rows and totals. Duplicate held.",

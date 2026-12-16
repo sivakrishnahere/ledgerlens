@@ -1,6 +1,11 @@
 import { classify } from "./gst.js";
 import { extract, check, key } from "./logic.js";
-import { structure, trainLayout, matchLayout } from "./templates.js";
+import {
+  structure,
+  trainLayout,
+  matchLayout,
+  headingStructure,
+} from "./templates.js";
 
 // Store a page map and ordered heading keywords, never the invoice's rows.
 function signatures(texts) {
@@ -62,7 +67,9 @@ export function combinePages(texts, pages) {
       throw Error(
         "Page " + n + " is blank or a supporting note. Check the page group.",
       );
-    const part = extract(text).data;
+    const pageReading = extract(text);
+    const part = pageReading.data;
+    const purchases = new Set(pageReading.sources.items || []);
     if (part.number) ids.add(part.number.toUpperCase());
     if (part.vendor) suppliers.add(part.vendor.toLowerCase());
     const seenHere = new Set();
@@ -83,9 +90,13 @@ export function combinePages(texts, pages) {
         totals++;
       // Only collapse repeated header lines across pages. Identical purchases are real rows.
       if (
-        /^(?:invoice|vendor|seller|supplier|currency|sold by|date|issued|issue date|due date|description|item\s+qty|tax invoice|bill of supply|ticket code)\b/i.test(
+        !purchases.has(line) &&
+        (/^(?:invoice|vendor|seller|supplier|currency|sold by|date|issued|issue date|due date|description|item\s+qty|tax invoice|bill of supply|ticket code)\b/i.test(
           line,
-        )
+        ) ||
+          (/\b(?:qty|quantity)\b/i.test(line) &&
+            /\b(?:unit|rate|price|amount)\b/i.test(line) &&
+            !/\d/.test(line)))
       ) {
         if (headers.has(line)) continue;
         seenHere.add(line);
@@ -212,13 +223,89 @@ function checkContinuation(texts, pages, reading) {
   }
   return true;
 }
+// A one-page sample has no page map. Accept a longer file only if the
+// original field and table rules fit one continuous invoice, end to end.
+function matchSingleAcrossPages(templates, texts) {
+  const singles = templates.filter((t) => !t.document);
+  if (!singles.length || texts.length < 2 || texts.length > 40) return null;
+  const pages = texts.map((_, i) => i + 1);
+  if (
+    texts.some(
+      (text, i) =>
+        !text.trim() ||
+        /\b(?:credit note|debit note|purchase receipt note|brought forward|carried forward)\b/i.test(
+          text,
+        ) ||
+        (i < texts.length - 1 &&
+          /^\s*(?:grand total|invoice total|sub\s*total|amount due|balance due|total)\s*[:₹$£€\d]/im.test(
+            text,
+          )),
+    )
+  )
+    return null;
+  let combined;
+  try {
+    combined = combinePages(texts, pages);
+  } catch {
+    return null;
+  }
+  const { text, reading } = combined;
+  if (!checkContinuation(texts, pages, reading)) return null;
+  // Words like "tax" in new product descriptions do not change table headings.
+  const headingsOnly = headingStructure(text, reading);
+  const hit = matchLayout(
+    singles.map((t) =>
+      t.headings && t.headings === headingsOnly
+        ? { ...t, signature: structure(text) }
+        : t,
+    ),
+    text,
+    reading,
+  );
+  if (!hit) return null;
+  const out = hit.reading;
+  const includesLine = (raw, line) =>
+    line && raw.split("\n").some((r) => r.trim().replace(/\s+/g, " ") === line);
+  if (
+    !includesLine(texts[0], out.sources.number) ||
+    !includesLine(texts.at(-1), out.sources.total)
+  )
+    return null;
+  // The final balance alone cannot establish which invoice a loose page belongs to.
+  const headings = (raw) =>
+    raw
+      .split("\n")
+      .map((line) => line.trim().toLowerCase().replace(/\s+/g, " "))
+      .filter(
+        (line) =>
+          /\b(?:qty|quantity|description|unit price)\b/.test(line) &&
+          !/\d/.test(line),
+      );
+  const firstHeaders = new Set(headings(texts[0]));
+  for (const page of texts.slice(1)) {
+    const repeated = headings(page);
+    if (repeated.some((line) => !firstHeaders.has(line))) return null;
+    if (
+      !repeated.length &&
+      !includesLine(page, out.sources.number) &&
+      !/^\s*(?:page\s*)?\d+\s*(?:of|\/)\s*\d+\s*$/im.test(page)
+    )
+      return null;
+  }
+  out.warnings.push(
+    "Matched a single-page layout across " +
+      pages.length +
+      " pages. Verify continuation rows and the final total.",
+  );
+  return { groups: [{ pages, reading: out, trained: true }], otherPages: [] };
+}
 export function matchDocument(templates, texts) {
   const incoming = signatures(texts);
   let candidates = templates.flatMap((t) => resizedPlans(t, incoming, texts));
   // Prefer an explicitly taught size over an inferred repeat.
   if (candidates.some((t) => t.document.resized === undefined))
     candidates = candidates.filter((t) => t.document.resized === undefined);
-  if (!candidates.length) return null;
+  if (!candidates.length) return matchSingleAcrossPages(templates, texts);
   const plan = candidates[0].document;
   if (
     candidates.some(

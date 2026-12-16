@@ -17,6 +17,14 @@ export function structure(text) {
     .slice(0, 100)
     .join("|");
 }
+export function headingStructure(text, reading) {
+  const items = new Set(reading.sources.items || []);
+  return structure(
+    lines(text)
+      .filter((line) => !items.has(line))
+      .join("\n"),
+  );
+}
 function description(s) {
   return tidy(s)
     .toLowerCase()
@@ -108,6 +116,7 @@ export function trainLayout(text, original, verified) {
     throw Error("Too few distinct headings to identify this layout safely.");
   const t = {
     signature,
+    headings: headingStructure(text, original),
     vendor: verified.vendor,
     currency: verified.currency,
     rules: {},

@@ -1,10 +1,12 @@
 # The Invoice That Almost Got Paid: Siva Krishna Adimulam
 
-[Open LedgerLens](https://sivakrishnahere.github.io/ledgerlens/) · [Watch the walkthrough](https://sivakrishnahere.github.io/ledgerlens/demo.mp4) · [Verification log](VERIFICATION.md) · [Questions & Assumptions](QUESTIONS.md)
+[Open LedgerLens](https://sivakrishnahere.github.io/ledgerlens/?v=6) · [Watch the walkthrough](https://sivakrishnahere.github.io/ledgerlens/demo.mp4) · [Verification log](VERIFICATION.md) · [Questions & Assumptions](QUESTIONS.md)
 
 ## The problem, in my words
 
 A scan and a PDF can describe the same bill. Retyping both perfectly could still lead to a second payment. A clerk needs a way to check what the document says, whether the numbers agree, and whether someone has seen this invoice before.
+
+**Try a recurring supplier.** Teach one verified invoice with **Teach this layout**. On the next upload, LedgerLens can read the same table across multiple pages, even when the sample had only one page. A successful local match uses zero Gemini calls. The clerk still checks the result.
 
 **Try the duplicate in one minute.** In a fresh browser profile, open Harbor Office Supply and compare the sample with its fields, tick the confirmation box and record the review. Choose **Photocopied scan**. The file is different, but the vendor and reference match. The tool holds it even though the rows add up.
 
@@ -14,13 +16,19 @@ The brief confirms that staff receive PDFs and scans, retype invoices, and have 
 
 ## Assumptions I made
 
-- Printed English PDFs up to 40 pages or a single image, up to 12 MB, USD, whole quantities, amounts with at most two decimal places. Use YYYY-MM-DD for confirmed dates. Both dates and explicit tax are required for the standard USD layout.
+- Printed English PDFs up to 40 pages or a single image, up to 12 MB, whole quantities, amounts with at most two decimal places. Use YYYY-MM-DD for confirmed dates. Both dates and explicit tax are required for the standard USD layout.
 - **Local PDF bundles** — Choose **Group pages locally** before editing. Assign continuation pages to the same invoice, keep distinct invoices separate and mark supporting notes. Verify all assignments before reading. Switching preview pages after grouping preserves the draft.
 - **Indian marketplace invoices:** supported INR layouts include labelled tax invoices and bills of supply with IGST or split GST. Dates on those layouts are DD-MM-YYYY. The grid uses net taxable values after discounts. Missing due dates prompt verification. Descriptions may omit wrapped text. Receipt, credit and debit note pages are reference-only. A credit note containing the selected invoice ID in the PDF text layer triggers a hold. Scanned references may be missed.
-- The demo is for synthetic documents. Local history stores vendor, invoice number, normalized key, file fingerprint and page, issue date, GSTIN when detected, amount, currency, timestamp and edit log until site data is cleared. It includes recorded samples. Documents stay in the browser. Downloaded JSON includes source evidence and should be handled accordingly.
+- The demo is for synthetic documents. Local history stores vendor, invoice number, normalized key, file fingerprint and page, issue date, GSTIN when detected, amount, currency, timestamp and edit log until site data is cleared. It includes recorded samples. Documents stay in the browser on the hosted demo. The optional local Gemini reader requires explicit consent to send a file. Downloaded JSON includes source evidence and should be handled accordingly.
 - Recording means a clerk checked transcription. It neither approves nor initiates a payment. A real approval requires the council's own controls.
 
 ## What I built and how to run it
+
+| Mode | How to start | Where files go |
+|---|---|---|
+| Hosted demo | [Open LedgerLens](https://sivakrishnahere.github.io/ledgerlens/?v=6) | Runs in the browser, including saved layouts and OCR |
+| Windows, local only | Build the app and run **Start LedgerLens.cmd**. Press Enter at the key prompt. | Stays on your computer |
+| Optional Gemini | Use the same launcher and enter your key privately | Google receives the whole PDF or page image only after approval |
 
 Use a current Chrome browser. For local development use Node 22.12+ with npm. Tested with Node 26 on Windows.
 
@@ -44,7 +52,7 @@ The overview starts with six synthetic examples. Try the Duplicates filter to se
 
 ### How it works
 
-1. [read.js](read.js) renders PDFs using PDF.js and groups text by position. Images and PDFs with fewer than 35 text characters use Tesseract's English LSTM OCR locally. **Run OCR** retries a misleading PDF text layer. The model and worker are served with the site. No API key or remote inference.
+1. [read.js](read.js) renders PDFs using PDF.js and groups text by position. Images and PDFs with fewer than 35 text characters use Tesseract's English LSTM OCR locally. **Run OCR** retries a misleading PDF text layer. The model and worker are served with the site. Local OCR needs no API key.
 2. [logic.js](logic.js) uses labelled lines and a description / quantity / unit price / amount pattern. This makes the result inspectable. Click a field for its source line. Compare against the original, especially for OCR. Never treat a missing value as a successful read.
 3. Checks compare quantity × unit price, row sum, subtotal + tax, dates and normalized supplier/reference. Arithmetic uses integer cents. A wrong printed total deserves a supplier query even if extraction was perfect.
 4. [app.js](app.js) allows corrections and row edits. Changes clear confirmation. Hard failures block recording. OCR and other warnings require human verification. JSON exports retain the original and current values, issues and status. Drafts and holds are not payment instructions.
@@ -55,26 +63,11 @@ A layout with multiple fields on one line, wrapped descriptions, hidden PDF text
 
 The duplicate key removes punctuation and case outside ASCII letters and numbers. It can merge distinct references and miss aliases, OCR substitutions or reused numbers. History is per origin and browser profile. Clearing storage, changing devices or concurrent saves can defeat the check. There is no identity management, immutable audit log or production security review.
 
-## How I checked it works
-
-[Verification log](VERIFICATION.md) lists inputs, observations and failures. Run `npm test` for logic tests. With Chrome installed and the dev server running, run `node verify.mjs http://localhost:5173/` in another terminal, substituting the displayed URL. Run `node batch.mjs http://localhost:5173/` for the queue, exports, highlighting, scan enhancement and corrections. Both scripts use isolated browser profiles.
-
-## How I used AI tools
-
-OpenAI Codex implemented the prototype, generated synthetic invoices, wrote and ran the checks, and prepared documentation and a captioned browser walkthrough. The task conversation is supplied separately. Tesseract is the runtime AI component. Field mapping and checks are deterministic. The examples were generated alongside the parser, so success on them cannot establish real supplier accuracy.
-
-## What I'd do next with more time
-
-Start with redacted supplier invoices and the original duplicate. Measure missed and incorrect holds. Connect vendor IDs to pending and paid entries, make duplicate prevention atomic in the payment system and log corrections with reviewer identity. Then use the observed errors to decide whether additional layout models are justified.
-
-## Demo: [3-minute captioned walkthrough](https://sivakrishnahere.github.io/ledgerlens/demo.mp4)
-
-[Download from the repository](demo.mp4). The walkthrough uses timed captures of the running app, including the failure case. No audio.
 ### Comparing OCR with PDF text
 Run OCR on a digital PDF to compare recognition with embedded text. If PDF fields pass validation or have fewer issues, they remain in the form. Use View text to inspect both readings. A valid-looking field can still be wrong. For GST layouts with an unreadable rupee symbol, verify inferred currency.
 ### Other supplier layouts
 
-Try **Marketplace GST bundle** for a synthetic two-page example. The product page is selected first. The service fee has its own invoice number. Use Review page to switch. The parser looks for column labels, seller and invoice markers, rather than a specific company. It checks printed line tax against CGST and SGST or IGST and keeps the fee separate. Missing quantity can be inferred as one when unit price less discount equals net. Confirm this against the original.
+Try **Marketplace GST bundle** for a synthetic two-page example. The product page is selected first. The service fee has its own invoice number. Use Review page to switch. The parser identifies column labels, seller and invoice markers. It checks printed line tax against CGST and SGST or IGST and keeps the fee separate. Missing quantity can be inferred as one when unit price less discount equals net. Confirm this against the original.
 
 Additional English layouts can use unit price before quantity, named months, dotted Indian dates and common supplier and total labels. Supported currency labels include INR, USD, GBP, EUR, AUD and CAD for decimal-point amounts. Mixed currencies, decimal commas, handwritten text, multi-page tables and unknown layouts may need manual review.
 
@@ -84,9 +77,9 @@ When automatic extraction misses a field, use **Assign from source text**. Selec
 
 Try **Retail receipt · tax included**. The [fallback](adaptive.js) compares short field labels using a nearest-neighbour classifier based on overlapping three-character sequences. It only proposes missing fields when a candidate is sufficiently distinct. It can also identify store headings and interpret quantity, MRP, discount and amount columns. An explicit tax-inclusive label and matching gross row sum are required to compare rows to the inclusive total. GST components must still reconcile. Check highlighted suggestions manually.
 
-This is a small browser-side classifier, not a cloud vision model. It has no provider key and sends no document to a model service. It has not been validated against real Myntra, H&M or Zudio receipts. Unknown languages, missing labels, rounding adjustments and difficult photos may need manual entry.
+This classifier runs in the browser. It has no provider key and sends no document to a model service. It has not been validated against real Myntra, H&M or Zudio receipts. Unknown languages, missing labels, rounding adjustments and difficult photos may need manual entry.
 
-## Optional Gemini reader on this computer
+### Optional Gemini reader on this computer
 
 The static GitHub Pages demo does not have an API key or a Gemini backend. The optional local Node server binds only to 127.0.0.1:4317. It serves the built application and accepts PDF and JPEG requests from its own origin.
 
@@ -105,12 +98,12 @@ For manual retries, select only suggestions you verified. Choosing line items re
 Run node gemini-check.mjs after building to test the local workflow with a simulated provider. No personal API key is needed for this test.
 
 
-## Teaching a recurring invoice layout
+### Teaching a recurring invoice layout
 
 1. Open a complete invoice. Correct the fields and check every line against the source. Tick the confirmation box and select **Teach this layout**. Saving a layout does not record the invoice.
 2. LedgerLens learns an ordered pattern of headings and unique field labels such as “Ticket code”. It tests the rules against the reviewed invoice before saving. The layout library stores the supplier, currency, label rules, heading pattern and an ID in this browser. It does not store a sample PDF or copy old amounts. Recorded review history is separate.
 3. Leave **Saved layouts first** selected. LedgerLens reads fresh values and rows locally, checks the supplier, currency, headings and arithmetic, then presents the draft for human review. A successful match makes zero Gemini requests. The same duplicate checks apply. **Saved layouts** lets you inspect or remove templates. Teaching the same supplier, currency and heading pattern again updates the template.
-4. On a miss, the Gemini launcher asks before sending anything. Choose **Local only** to avoid automatic cloud prompts. For an invoice with at least three consecutive pages, LedgerLens can learn a repeating middle section. A changed layout may require a new review.
+4. On a miss, the Gemini launcher asks before sending anything. Choose **Local only** to avoid automatic cloud prompts. One complete page can be enough to teach a recurring table. A changed layout may require a new review.
 
 This is rule-based template learning. It does not fine-tune Gemini. Line items must be reproducible by the existing local table reader. A template can miss a valid layout or misread a document that balances. Cost savings depend on the match rate and the provider plan.
 
@@ -123,4 +116,24 @@ The local reader extracts fresh text across the PDF and tries OCR for pages with
 
 ### Reusing a layout with more or fewer pages
 
-Teach one invoice with a first page, at least one middle page containing line items, and a final page. Check **Saved layouts** for the flexible length label. When a three-page sample grows to five pages, the reader checks all three middle pages against the learned headings. Each must contribute item evidence. The app verifies printed page numbering when recognized, invoice IDs, row arithmetic and the final totals. Fees and supporting notes keep separate assignments. Only one contiguous invoice group can change length per matching PDF. Changed headings, ambiguous group assignments, unreadable rows or new page types may need manual grouping. Use **Local only** to avoid a Gemini prompt.
+**One page to five.** Review a single-page invoice, tick the confirmation and choose **Teach this layout**. Upload the longer PDF in the same browser. [The document reader](document-layout.js) checks the invoice number on the first page and the total on the last page, removes repeated headings and reads fresh line items. It looks for page numbers, matching headers or repeated invoice references on later pages. Each middle page must provide item evidence. Confirm every row, including identical purchases. If a file contains separate invoices, use **Group pages locally** to check their assignments.
+
+**Multi-page examples.** Teach one invoice with a first page, at least one middle page containing line items, and a final page. Check **Saved layouts** for the flexible length label. When a three-page sample grows to five pages, the reader checks all three middle pages against the learned headings. Each must contribute item evidence. The app verifies printed page numbering when recognized, invoice IDs, row arithmetic and the final totals. Fees and supporting notes keep separate assignments. Only one contiguous invoice group can change length per matching PDF. Changed headings, ambiguous group assignments, unreadable rows or new page types may need manual grouping. Use **Local only** to avoid a Gemini prompt.
+
+## How I checked it works
+
+[Verification log](VERIFICATION.md) lists inputs, observations and failures. Run `npm test` for logic tests. With Chrome installed and the dev server running, run `node verify.mjs http://localhost:5173/` in another terminal, substituting the displayed URL. Run `node batch.mjs http://localhost:5173/` for the queue, exports, highlighting, scan enhancement and corrections. Both scripts use isolated browser profiles.
+
+The browser integration test in `node gemini-check.mjs` uses a simulated Gemini service and requires a fresh build. It tests the local-only and optional Gemini workflows without a real key.
+
+## How I used AI tools
+
+OpenAI Codex implemented the prototype, generated synthetic invoices, wrote and ran the checks, and prepared documentation and a captioned browser walkthrough. The AI transcript belongs with the submission and is kept separate from public source files. Tesseract runs OCR in the browser. The optional local server can request a draft from Gemini. The browser applies rule-based layout matching, duplicate checks and arithmetic checks. The examples were generated alongside the parser, so success on them cannot establish real supplier accuracy.
+
+## What I'd do next with more time
+
+Start with redacted supplier invoices and the original duplicate. Measure missed and incorrect holds. Connect vendor IDs to pending and paid entries, make duplicate prevention atomic in the payment system and log corrections with reviewer identity. Then use the observed errors to decide whether additional layout models are justified.
+
+## Demo: [3-minute captioned walkthrough](https://sivakrishnahere.github.io/ledgerlens/demo.mp4)
+
+[Download from the repository](demo.mp4). The walkthrough uses timed captures of the running app, including the failure case. No audio.

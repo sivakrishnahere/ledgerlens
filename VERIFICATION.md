@@ -1,75 +1,41 @@
-# The Invoice That Almost Got Paid: Siva Krishna Adimulam
+# LedgerLens verification log
 
-[Open LedgerLens](https://sivakrishnahere.github.io/ledgerlens/) · [Watch the walkthrough](https://sivakrishnahere.github.io/ledgerlens/demo.mp4) · [Verification log](VERIFICATION.md) · [Questions & Assumptions](QUESTIONS.md)
+The current build passed 79 automated tests on Windows with Node and Chrome browser checks. The dated examples below document how the prototype evolved.
 
-## The problem, in my words
+## One-page training and longer PDFs
 
-A scan and a PDF can describe the same bill. Retyping both perfectly could still lead to a second payment. A clerk needs a way to check what the document says, whether the numbers agree, and whether someone has seen this invoice before.
+In an isolated Chrome session, removed every previously saved template, taught a one-page synthetic invoice and reloaded. Uploaded a five-page invoice with a new ID, five rows at 10.00 and tax of 2.00. Expected one draft for SINGLE-5 with total 52.00. All five rows appeared, the total remained 52.00 when previewing page five and confirmation stayed unchecked. Neither the Gemini prompt count nor the provider call count increased. The provider was simulated. Run `npm run build` then `node gemini-check.mjs` to repeat this test.
 
-**Try the duplicate in one minute.** In a fresh browser profile, open Harbor Office Supply and compare the sample with its fields, tick the confirmation box and record the review. Choose **Photocopied scan**. The file is different, but the vendor and reference match. The tool holds it even though the rows add up.
+[Document tests](document-layout.test.js) cover changed product descriptions, missing middle rows, duplicate page numbers, unexpected IDs, a credit note, changed columns, separate invoices and incorrect totals. Rejecting a match means the clerk must review the file locally or decide whether to request Gemini. The test set cannot establish a real supplier success rate.
 
-## Questions I asked (and the answers), and questions I'd still ask
+## Initial checks
 
-The brief confirms that staff receive PDFs and scans, retype invoices, and have paid one twice. It gives no cause or ledger access. I would first ask accounts payable to walk through the two records side by side. [Discovery questions and provisional answers](QUESTIONS.md) cover accounting rules, exceptions and retention. There was no direct customer interview.
+**Environment** Windows, Chrome via Playwright, Node 26.15.0. The final browser run targeted [the published site](https://sivakrishnahere.github.io/ledgerlens/) in a fresh profile. The original 16 logic tests passed. Two GST cases added later also pass (18 total). The browser assertions passed after the Pages build completed. The first launch during deployment timed out waiting for the canvas.
 
-## Assumptions I made
+## Expected values and observations
 
-- Printed English PDFs up to 40 pages or a single image, up to 12 MB, USD, whole quantities, amounts with at most two decimal places. Use YYYY-MM-DD for confirmed dates. Both dates and explicit tax are required for the standard USD layout.
-- **PDF bundles:** use Review page to select a document. Each page is extracted separately. Do not record an invoice that spans pages without reconciling all pages manually. Switching pages discards unsaved edits after confirmation.
-- **Indian marketplace invoices:** supported INR layouts include labelled tax invoices and bills of supply with IGST or split GST. Dates on those layouts are DD-MM-YYYY. The grid uses net taxable values after discounts. Missing due dates prompt verification. Descriptions may omit wrapped text. Receipt, credit and debit note pages are reference-only. A credit note containing the selected invoice ID in the PDF text layer triggers a hold. Scanned references may be missed.
-- The demo is for synthetic documents. Local history stores vendor, invoice number, normalized key, file fingerprint and page, issue date, GSTIN when detected, amount, currency, timestamp and edit log until site data is cleared. It includes recorded samples. Documents stay in the browser. Downloaded JSON includes source evidence and should be handled accordingly.
-- Recording means a clerk checked transcription. It neither approves nor initiates a payment. A real approval requires the council's own controls.
+These are synthetic fixtures, not a customer dataset. The main example is Harbor Office Supply, HOS-2041, issued 2026-11-02 and due 2026-12-02. The independent arithmetic check is 12 × $25 + 2 × $85 + 5 × $6 = $500, plus $40 tax = $540. The expected array in [verify.mjs](verify.mjs) includes the descriptions and every numeric cell.
 
-## What I built and how to run it
+| Input | Expected check | Observed result |
+|---|---|---|
+| [1.pdf](public/1.pdf) | Match all 20 fields, require confirmation | 20/20 matched. Save disabled before confirmation. Recorded locally. Reloading flagged the same invoice. |
+| [2.pdf](public/2.pdf) | Printed $590 exceeds expected $540 by $50 | Held. Extracted the printed amount correctly and identified a subtotal plus tax conflict. Do not edit a supplier error just to balance. |
+| [3.pdf](public/3.pdf) | 03/04/2026 has two interpretations | Held. Preserved the text. Simulated confirmation of March 4, entered 2026-03-04 and compared original and corrected JSON. Editing the total again cleared confirmation. |
+| [4.pdf](public/4.pdf) | Reference omitted | Held for missing invoice number. No reference invented. |
+| [5.pdf](public/5.pdf) | Second amount printed as $160 for 2 × $85 | Held on line 2 and subtotal. Printed rows sum to $490, while subtotal says $500. |
+| [6.pdf](public/6.pdf) | Due 2026-10-02 before November issue | Held for reversed dates. |
+| [scan.png](public/scan.png) | Slightly rotated, grayscale and blurred copy of 1 | 20/20 values matched via OCR. Different filename still triggered a duplicate after recording 1. |
+| [scanned.pdf](public/scanned.pdf) | Image-only copy embedded in a PDF | Automatic OCR, 20/20 matched, duplicate blocked. |
+| [faint.jpg](public/faint.jpg) | 460 × 552 tilted, blurred, compressed copy | OCR failed on the reference, due date and all rows. Issue date became 2026-1102. The total was correct. The missing reference prevented a duplicate match. Other checks blocked recording. An incorrect non-USD warning also appeared. Request a better copy. |
+| [services.pdf](public/services.pdf) | Alternate layout, unlabelled vendor, $1,200 and explicit $0 tax | Parsed Maple Street Services LLC, MS/102 and 2 × $600.00. Total normalized to 1200.00. Vendor heading inference prompted verification. |
+| [7.pdf](public/7.pdf) | Two pages | Page selector offers both pages. The blank second page cannot be recorded. Earlier builds rejected the whole file. |
 
-Use a current Chrome browser. For local development use Node 22.12+ with npm. Tested with Node 26 on Windows.
+## How to reproduce
 
-~~~sh
-npm ci
-npm test
-npm run dev
-~~~
+Run `npm ci`, `npm test`, then `node verify.mjs https://sivakrishnahere.github.io/ledgerlens/` with Chrome installed. The script uploads the local fixtures into an isolated profile, checks the screen and parses the downloaded JSON. For a manual check, open each linked file alongside the form, verify individual rows, and try ticking confirmation on an invalid invoice. The record button should stay disabled.
 
-Open the URL Vite prints. For a static build run `npm run build` and serve `dist/` over HTTP. The public version is a static build on the gh-pages branch. The repository also includes the demo MP4.
+The scan variants share a source. These results measure specific behaviours on a small controlled set, not a general accuracy rate. A normal-looking but incorrect vendor or ID could escape checks. Real evaluation needs unseen suppliers, actual ledger matches and independently labelled cases.
 
-### Review workspace
-
-The overview starts with six synthetic examples. Try the Duplicates filter to see why two variants of the Atlas vendor name match. Adding your own files replaces the starter batch. Choose or drop up to 12 files. They run sequentially to avoid competing OCR jobs. The queue lives in this tab. Reloading discards drafts. **Clear queue** leaves saved review history intact.
-
-- Search by vendor, filename or reference. The progress ring counts recorded reviews in this queue. **Ready** means the automated checks found no blocking issue. It still requires confirmation.
-- Focus a field or line cell to find the corresponding document line. Highlighting requires a unique source line with coordinates. OCR can merge rows. Labels indicate the source or a validation problem, not a calibrated probability.
-- **Enhance scan** retries OCR on a grayscale, higher-contrast copy. Compare with the untouched preview. This can also make a poor scan worse.
-- The queue compares each file with earlier entries and local history. [Duplicate rules](desk.js) check matching SHA-256 fingerprints and page numbers, vendor and reference, a single detected GSTIN with the same reference, and vendor spelling variants. Similar OCR references also need matching dates, totals and currency. These checks can miss aliases or incorrectly hold different bills. Escalate matches outside this tool.
-- Excel and CSV contain filtered summaries, one selected page per document. JSON includes individual rows, original values and corrections. Recorded changes retain old and new values, times and an optional reason in browser storage. This audit history is editable browser data and has no authenticated reviewer identity. Avoid sensitive notes.
-
-### How it works
-
-1. [read.js](read.js) renders PDFs using PDF.js and groups text by position. Images and PDFs with fewer than 35 text characters use Tesseract's English LSTM OCR locally. **Run OCR** retries a misleading PDF text layer. The model and worker are served with the site. No API key or remote inference.
-2. [logic.js](logic.js) uses labelled lines and a description / quantity / unit price / amount pattern. This makes the result inspectable. Click a field for its source line. Compare against the original, especially for OCR. Never treat a missing value as a successful read.
-3. Checks compare quantity × unit price, row sum, subtotal + tax, dates and normalized supplier/reference. Arithmetic uses integer cents. A wrong printed total deserves a supplier query even if extraction was perfect.
-4. [app.js](app.js) allows corrections and row edits. Changes clear confirmation. Hard failures block recording. OCR and other warnings require human verification. JSON exports retain the original and current values, issues and status. Drafts and holds are not payment instructions.
-
-### Known limits
-
-A layout with multiple fields on one line, wrapped descriptions, hidden PDF text, discounts, handwriting or different languages can defeat the parser. A plausible wrong ID can pass. Source lines are evidence, not proof of completeness. A clerk can edit values incorrectly. There is no calibrated confidence score.
-
-The duplicate key removes punctuation and case outside ASCII letters and numbers. It can merge distinct references and miss aliases, OCR substitutions or reused numbers. History is per origin and browser profile. Clearing storage, changing devices or concurrent saves can defeat the check. There is no identity management, immutable audit log or production security review.
-
-## How I checked it works
-
-[Verification log](VERIFICATION.md) lists inputs, observations and failures. Run `npm test` for logic tests. With Chrome installed and the dev server running, run `node verify.mjs http://localhost:5173/` in another terminal, substituting the displayed URL. Run `node batch.mjs http://localhost:5173/` for the queue, exports, highlighting, scan enhancement and corrections. Both scripts use isolated browser profiles.
-
-## How I used AI tools
-
-OpenAI Codex implemented the prototype, generated synthetic invoices, wrote and ran the checks, and prepared documentation and a captioned browser walkthrough. The task conversation is supplied separately. Tesseract is the runtime AI component. Field mapping and checks are deterministic. The examples were generated alongside the parser, so success on them cannot establish real supplier accuracy.
-
-## What I'd do next with more time
-
-Start with redacted supplier invoices and the original duplicate. Measure missed and incorrect holds. Connect vendor IDs to pending and paid entries, make duplicate prevention atomic in the payment system and log corrections with reviewer identity. Then use the observed errors to decide whether additional layout models are justified.
-
-## Demo: [3-minute captioned walkthrough](https://sivakrishnahere.github.io/ledgerlens/demo.mp4)
-
-[Download from the repository](demo.mp4). The walkthrough uses timed captures of the running app, including the failure case. No audio.
 ### Comparing OCR with PDF text
 Run OCR on a digital PDF to compare recognition with embedded text. If PDF fields pass validation or have fewer issues, they remain in the form. Use View text to inspect both readings. A valid-looking field can still be wrong. For GST layouts with an unreadable rupee symbol, verify inferred currency.
 

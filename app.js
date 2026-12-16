@@ -516,19 +516,21 @@ $("train").onclick = async () => {
       template.vendor +
       (flexibleLayout(template.document)
         ? ". Matching continuation pages can repeat."
-        : ". Matching uploads will be checked locally.");
+        : !template.document
+          ? ". Matching tables can continue across pages."
+          : ". Matching uploads will be checked locally.");
   } catch (err) {
     $("trainingHint").textContent = err.message;
   } finally {
     busy("");
   }
 };
-async function tryDocument(file, sample, templates) {
-  const first = await read(file, false, 1);
+async function tryDocument(file, sample, templates, first) {
   if (
     first.pages.length < 2 ||
     !templates.some(
       (t) =>
+        !t.document ||
         t.document?.signatures?.length === first.pages.length ||
         flexibleLayout(t.document),
     )
@@ -657,15 +659,17 @@ $("applyGroup").onclick = async () => {
   }
 };
 async function tryLayouts(file, sample, templates) {
-  if (templates.some((t) => t.document) && /\.pdf$/i.test(file.name)) {
-    const entries = await tryDocument(file, sample, templates);
+  let first;
+  if (/\.pdf$/i.test(file.name)) {
+    first = await inspect(file, false, 1, sample);
+    const entries = await tryDocument(file, sample, templates, first.result);
     if (entries) return entries;
   }
   templates = templates.filter((t) => !t.document);
   if (!templates.length) return null;
   const entries = [];
   for (let n = 1; n <= 12; n++) {
-    const e = await inspect(file, false, n, sample);
+    const e = n === 1 && first ? first : await inspect(file, false, n, sample);
     const count = e.result.pages.length || 1;
     if (count > 12 || e.original.referenceOnly) return null;
     const match = matchLayout(templates, e.result.text, e.original);
